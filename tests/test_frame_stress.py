@@ -1,0 +1,39 @@
+from pathlib import Path
+import runpy
+import unittest
+
+stress = runpy.run_path(str(Path(__file__).resolve().parents[1] / "tools/frame_stress.py"))
+
+
+class FrameStress(unittest.TestCase):
+    def test_numeric(self):
+        oracle, numeric = stress["oracle"], stress["numeric"]
+        self.assertEqual(oracle(2728, 7), [2728, 7, -32760, 32776, 32776, -32760, 7])
+        self.assertEqual(oracle(0, 32775), [0, 32775, 40, 40, 40, -32761, 40])
+        rows = [oracle(*pair) for pair in stress["pairs"]]
+        self.assertEqual(numeric(rows), "MATCH")
+        self.assertEqual(numeric(rows[:-1]), "UNKNOWN")
+        self.assertEqual(numeric(rows[::-1]), "UNKNOWN")
+        rows[0][-2:] = rows[0][-2:][::-1]
+        self.assertEqual(numeric(rows), "DIFFERENT")
+        rows[-1][-1] = True
+        self.assertEqual(numeric(rows), "UNKNOWN")
+
+    def test_branch_or_select(self):
+        count = stress["conditional"]
+        self.assertEqual(count("arm64-v8a", ["b.eq x", "cbnz w0, y", "tbz w1, #0, z",
+                                            "b x", "bl target", "csel w0, w1, w2, eq"]), 3)
+        self.assertEqual(count("x86_64", ["je x", "jne y", "jmp z", "cmovel %eax, %ecx"]), 2)
+
+    def test_disposition(self):
+        observations = {p: dict(flow="UNKNOWN", baseline="UNKNOWN", removed=["UNKNOWN"] * 2,
+                                branches=int(p == "path_d")) for p in stress["paths"]}
+        report = dict(optimization="-O0", observations=observations,
+                      results=dict(actual="MATCH", flipped="DIFFERENT", missing="UNKNOWN"))
+        check = stress["validate"]
+        check(report)
+        for key, value in [("flow", "SIGN16"), ("baseline", "ZERO16"),
+                           ("branches", 0), ("removed", ["UNKNOWN", "ZERO16"])]:
+            changed = dict(observations, path_d=dict(observations["path_d"], **{key: value}))
+            with self.assertRaises(ValueError):
+                check(dict(report, observations=changed))
