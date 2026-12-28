@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compare original and Smali-reassembled DEX on one disposable API 35 emulator."""
+"""Compare original and Smali-reassembled DEX on a disposable emulator."""
+import argparse
 import base64
 import json
 import os
@@ -54,7 +55,7 @@ def run(*cmd):
     return subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=60).stdout.strip()
 
 
-def execute(report):
+def execute(report, sdk, abi):
     require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
             "requires a disposable GitHub-hosted runner")
     devices = run("adb", "devices").splitlines()[1:]
@@ -68,7 +69,7 @@ def execute(report):
     props = {k: shell("getprop", k) for k in ("ro.build.version.sdk", "ro.product.cpu.abi",
                                               "ro.kernel.qemu", "ro.build.fingerprint")}
     report["environment"] = props
-    require(props["ro.build.version.sdk"] == "35" and props["ro.product.cpu.abi"] == "x86_64"
+    require(props["ro.build.version.sdk"] == sdk and props["ro.product.cpu.abi"] == abi
             and props["ro.kernel.qemu"] == "1", "unexpected emulator profile")
     remote = "/data/local/tmp/aar-" + str(int(os.environ["GITHUB_RUN_ID"]))
     shell("mkdir", remote)
@@ -90,12 +91,12 @@ def execute(report):
     driver = send(OUT / "driver.jar", "driver.jar")
     vectors = send(inputs, "vectors.txt")
     with zipfile.ZipFile(OUT / "original.apk") as archive:
-        (OUT / LIB).write_bytes(archive.read("lib/x86_64/" + LIB))
+        (OUT / LIB).write_bytes(archive.read("lib/" + abi + "/" + LIB))
     send(OUT / LIB, LIB)
-    require(files[LIB] == report["original"]["native"]["x86_64"], "library drift")
+    require(files[LIB] == report["original"]["native"][abi], "library drift")
 
     def observe(label, container, vector_file):
-        proc = subprocess.run([*adb, "shell", "env", "CLASSPATH=" + driver, "app_process",
+        proc = subprocess.run([*adb, "shell", "env", "CLASSPATH=" + driver, "app_process64",
                                "/system/bin", "ArtPayloadProbe", container, remote, vector_file],
                               capture_output=True, text=True, timeout=60)
         verdict = compare(proc.stdout) if proc.returncode == 0 else "UNKNOWN"
@@ -138,8 +139,12 @@ def execute(report):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--arm-api", choices=("26", "27"))
+    args = parser.parse_args()
+    sdk, abi = (args.arm_api, "arm64-v8a") if args.arm_api else ("35", "x86_64")
     report = {"revision": os.environ["GITHUB_SHA"], "run": os.environ["GITHUB_RUN_ID"],
-              "scope": "API 35 x86_64 ART, reassembled DEX, original JNI library",
+              "scope": f"API {sdk} {abi} ART, reassembled DEX, original JNI library",
               "runs": {}, "verdict": "UNKNOWN"}
     try:
         for variant in VARIANTS:
@@ -148,7 +153,7 @@ def main():
         source = OUT / "NativePayloadStats.smali"
         require(b"nativeAnalyze([B)[J" in source.read_bytes(), "missing native boundary")
         report["smali_sha256"] = digest(source.read_bytes())
-        execute(report)
+        execute(report, sdk, abi)
         report["verdict"] = "PASS"
     finally:
         (OUT / "receipt.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")

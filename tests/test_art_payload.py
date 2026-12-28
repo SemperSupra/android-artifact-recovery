@@ -28,3 +28,13 @@ class ArtPayloadTests(unittest.TestCase):
         for lines in ([], self.lines[:-1], self.lines + self.lines[:1],
                       self.lines[::-1], self.lines[:-1] + ["AAR 5 invalid"]):
             self.assertEqual(art.compare("\n".join(lines)), "UNKNOWN")
+
+    def test_guest_binding(self):
+        env = {"ro.build.version.sdk": "26", "ro.product.cpu.abi": "arm64-v8a", "ro.kernel.qemu": "1"}
+        self.assertEqual(replay.check_environment(env, "26"), ("26", "arm64-v8a"))
+        for profile in (None, "27", "35"):
+            with self.assertRaises(ValueError):
+                replay.check_environment(env, profile)
+        for key, value in (("ro.product.cpu.abi", "x86_64"), ("ro.kernel.qemu", "0")):
+            with self.assertRaises(ValueError):
+                replay.check_environment({**env, key: value}, "26")

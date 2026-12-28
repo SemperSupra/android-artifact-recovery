@@ -30,12 +30,19 @@ def expected(data):
             longest, len(set(data))]
 
 
-def replay(root, revision):
+def check_environment(env, arm_api=None):
+    require(arm_api in (None, "26", "27"), "unsupported profile")
+    sdk, arch = (arm_api, "arm64-v8a") if arm_api else ("35", "x86_64")
+    require(env["ro.build.version.sdk"] == sdk and env["ro.product.cpu.abi"] == arch
+            and env["ro.kernel.qemu"] == "1", "unexpected environment")
+    return sdk, arch
+
+
+def replay(root, revision, arm_api=None):
     report = json.loads((root / "receipt.json").read_bytes())
     require(report["revision"] == revision, "revision mismatch")
-    env = report["environment"]
-    require(env["ro.build.version.sdk"] == "35" and env["ro.product.cpu.abi"] == "x86_64"
-            and env["ro.kernel.qemu"] == "1", "unexpected environment")
+    sdk, arch = check_environment(report["environment"], arm_api)
+    require(report["scope"] == f"API {sdk} {arch} ART, reassembled DEX, original JNI library", "scope")
     files = report["files"]
     lib = "libaar_golden_jni.so"
     for name in ("driver.jar", "vectors.txt", "crossed.txt", "missing.txt",
@@ -55,7 +62,7 @@ def replay(root, revision):
             for abi in ("arm64-v8a", "x86_64"):
                 actual = sha(archive.read("lib/" + abi + "/" + lib))
                 require(actual == report[variant]["native"][abi] == report["original"]["native"][abi], abi)
-    require(files[lib] == report["original"]["native"]["x86_64"], "wrong JNI input")
+    require(files[lib] == report["original"]["native"][arch], "wrong JNI input")
     vectors = [b"", bytes.fromhex("004141417fff"), bytes.fromhex("004141427fff"),
                bytes([0, 31, 32, 126, 127, 128, 255]), bytes(range(256)), bytes(4096)]
     names = ("empty", "sample", "contrast", "ascii_edges", "all_bytes", "full_run")
@@ -78,7 +85,7 @@ def replay(root, revision):
         require(actual == wanted and run["exit"] == 0 and run["verdict"] == verdict, label)
     require(report["verdict"] == "PASS", "trial incomplete")
     return {"revision": revision, "run": report["run"], "verdict": "PASS",
-            "scope": "recorded API 35 x86_64 ART outputs, original native library",
+            "scope": f"recorded API {sdk} {arch} ART outputs, original native library",
             "dex_changed": report["original"]["dex"] != report["reassembled"]["dex"],
             "observations": {name: r["verdict"] for name, r in report["runs"].items()}}
 
@@ -87,5 +94,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--revision", required=True, help="expected checkout SHA from the workflow log")
+    parser.add_argument("--arm-api", choices=("26", "27"))
     args = parser.parse_args()
-    print(json.dumps(replay(args.directory, args.revision), indent=2))
+    print(json.dumps(replay(args.directory, args.revision, args.arm_api), indent=2))
