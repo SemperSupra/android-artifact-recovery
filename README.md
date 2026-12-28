@@ -18,7 +18,8 @@ It is **not** the authoritative project workset, a mirror of arbitrary APKs, a p
 1. Run the offline [evidence checks](docs/recovery/evidence-summary.md).
 2. Choose the [Kotlin end-to-end example](docs/recovery/kotlin-golden-e2e.md)
    for managed code or the [native observation example](goldens/jni-native/README.md)
-   for host and emulated Linux observations.
+   for host and emulated Linux observations. Use the [Android ART replay](docs/recovery/art-payload.md)
+   to check reassembled DEX and JNI calls on an emulator.
 3. For an authorized archive, start with [artifact characterization](docs/recovery/artifact-characterization.md).
    Review skipped inputs and limits before selecting a recovery step.
 
