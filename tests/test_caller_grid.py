@@ -25,3 +25,18 @@ class GridTests(unittest.TestCase):
         for key in ("compiler", "abi", "optimization", "helper", "reader", "emulator", "rows", "tls"):
             with self.assertRaises(ValueError):
                 grid["compare_compilers"](record, dict(other, **{key: "a" if key == "compiler" else None}))
+
+    def test_volatile(self):
+        record = dict.fromkeys(("run", "revision", "abi", "optimization", "helper", "compiler",
+                                "reader", "emulator", "rows", "tls"), "fixed")
+        record.update(callers="a", blocks={"path_a": ["bl 0x4 <path_a+0x4>"], "path_b": ["b"]})
+        changed = dict(record, callers="b", blocks={"path_a": ["x"], "path_b": ["y"]})
+        grid["compare_volatile"](record, changed)
+        for field in ("compiler", "rows", "helper"):
+            with self.assertRaises(ValueError):
+                grid["compare_volatile"](record, dict(changed, **{field: "other"}))
+        with self.assertRaises(ValueError):
+            grid["compare_volatile"](record, dict(changed, callers="a"))
+        changed["blocks"]["path_a"] = ["bl 0x80 <path_a+0x8>"]
+        with self.assertRaises(ValueError):
+            grid["compare_volatile"](record, changed)

@@ -1,6 +1,7 @@
 """Disclosed five-path comparison. Do not select a reader by build flags."""
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import shutil
@@ -73,15 +74,31 @@ def compare_compilers(left, right):
     return sum(left["blocks"][p] != right["blocks"][p] for p in paths)
 
 
+def normalized(lines):
+    return tuple(re.sub(r"^(callq|jmp|bl|b) 0x[0-9a-f]+ <path_[a-e]\+0x[0-9a-f]+>$",
+                        r"\1 target", line) for line in lines)
+
+
+def compare_volatile(left, right):
+    for field in ("run", "revision", "abi", "optimization", "helper", "compiler", "reader",
+                  "emulator", "rows", "tls"):
+        require(left[field] == right[field], "volatile control: " + field)
+    require(left["callers"] != right["callers"], "unchanged caller object")
+    for path in ("path_a", "path_b"):
+        require(normalized(left["blocks"][path]) != normalized(right["blocks"][path]),
+                "unchanged positive: " + path)
+
+
 def main(mode, abi, variant="grid"):
-    require(variant in ("grid", "alternate"), "variant")
+    require(variant in ("grid", "alternate", "volatile"), "variant")
     require(mode in ("freeze", "compare"), "mode")
     frozen = json.loads(os.environ["FROZEN"]) if mode == "compare" else None
     trials = {}
+    source = src.with_name("caller-volatile") if variant == "volatile" else src
     for opt in study["OPTS"]:
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            r, *build = width["build"](abi, root, source=src / "contrast.cpp", paths=paths, optimization=opt)
+            r, *build = width["build"](abi, root, source=source / "contrast.cpp", paths=paths, optimization=opt)
             require(r["helper"] == study["HELPERS"][abi], "helper drift")
             if variant == "alternate":
                 alternate(r, build, opt)
@@ -104,6 +121,13 @@ def main(mode, abi, variant="grid"):
         control = json.loads(Path("grid.json").read_bytes())
         changed = sum(compare_compilers(control[k], v) for k, v in trials.items())
         print(abi, changed, "of 20 listings changed")
+    if variant == "volatile":
+        control = json.loads(Path("grid.json").read_bytes())
+        for k, v in trials.items():
+            compare_volatile(control[k], v)
+        for group in (paths[:2], paths[2:]):
+            listings = {normalized(v["blocks"][p]) for v in trials.values() for p in group}
+            print(abi, group, len(listings), "unique listings")
     count = sum(combine(r["uses"][k], r["o0"][k]) != "UNKNOWN" for r in trials.values() for k in paths)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         print(f"{variant} {abi} recognized {count}/8 extensions across {len({r['callers'] for r in trials.values()})} "
