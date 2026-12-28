@@ -25,3 +25,16 @@ class OffsetTests(unittest.TestCase):
         self.assertEqual(judge({"ir": {"constant": 0}}, [1]*14), "DIFFERENT")
         with self.assertRaises(ValueError):
             judge({}, [1])
+
+    def test_literal_profile(self):
+        def observe(body, kind="int"):
+            source = f"uint record_offset({kind} param_1) {{ return {body}; }}"
+            return freeze(base64.b64encode(source.encode()), str)
+        accepted = observe("param_1 * 0x2u + 0XFFU & 0xFFFF")
+        self.assertIn("0XFFU", accepted["supplied"]["ir"])
+        self.assertIn("param_1 * 0x2 + 0XFF & 0xFFFF", accepted["unsigned_literals"]["ir"])
+        self.assertIn("abstain", observe("param_1 + 0x1U", "short")["unsigned_literals"])
+        for expr in ("param_1 + 0x100000000U", "param_1 + 0x1UL", "param_1 + 0x1UU",
+                     "param_1 + -0x1U", "param_1 << 0x1U", "(int)param_1", "param_1; return 0x1U",
+                     "param_1 + 1U", "param_1 + 0x1U /* x */", "0x1U"):
+            self.assertIn("abstain", observe(expr)["unsigned_literals"], expr)

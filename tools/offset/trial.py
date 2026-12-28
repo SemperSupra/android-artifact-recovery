@@ -79,7 +79,7 @@ def compare(abi, tmp):
                 "missing": u["compare"](rows[:-1], reference),
                 "stride": u["compare"](rows, [(16*n + 40) % 65536 for n in values])}
     candidates = frozen["candidates"]
-    require(set(candidates) == {"inferred", "supplied"}, "profiles")
+    require(set(candidates) == {"inferred", "supplied", "unsigned_literals"}, "profiles")
     verdicts = {k: judge(v, rows) for k, v in candidates.items()}
     report = {**ndk["identity"](), "abi": abi, "object": digest(obj), "binary": digest(binary),
               "compiler": digest(flags[0]), "emulator": digest(emulator), "tls": tls,
