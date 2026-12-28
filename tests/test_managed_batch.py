@@ -81,3 +81,18 @@ class ManagedCases(unittest.TestCase):
         for changed in (candidate, raw + raw, b""):
             with self.assertRaises(ValueError):
                 batch.peak_candidate(changed)
+
+    def test_sweep_finds_shortest_observed_prefix(self):
+        self.assertEqual(len(list(batch.sequences())), 84)
+        for case in batch.STATEFUL:
+            inputs = batch.sweep_inputs(case)
+            correct = [v for _, v in batch.expected_rows(case, inputs)]
+            self.assertEqual(len(correct), 312)
+            self.assertIsNone(batch.sweep_result(case, correct)["first"])
+            faulty = [v for _, v in batch.expected_rows(case, inputs, mutant=True)]
+            self.assertEqual(len(batch.sweep_result(case, faulty)["first"]["inputs"]), 2)
+            for invalid in (correct[:-1], [1] + correct[1:]):
+                with self.assertRaises(ValueError):
+                    batch.sweep_result(case, invalid)
+        self.assertEqual(batch.sweep_result("Peak", [0] * 312)["first"],
+                         {"inputs": [1], "expected": 1, "observed": 0})

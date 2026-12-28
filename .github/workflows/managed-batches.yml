@@ -57,6 +57,11 @@ jobs:
           curl -fsSL --retry 3 https://github.com/skylot/jadx/releases/download/v1.5.6/jadx-1.5.6.zip -o "$RUNNER_TEMP/jadx.zip"
           echo "545ea2be9c242511bc145755cf4bda2485ade42966e096f8b4d3da2a230e8974  $RUNNER_TEMP/jadx.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
+      - name: Prepare independent Smali round trip
+        if: contains(fromJSON('["Ledger","Peak","Series"]'), matrix.case)
+        run: |
+          curl -fsSL --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar -o "$RUNNER_TEMP/apktool.jar"
+          echo "66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa  $RUNNER_TEMP/apktool.jar" | sha256sum -c -
       - name: Build and compare on the host JVM and Android ART
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -91,6 +96,8 @@ jobs:
                   print("The mutant changes implementation behavior with inputs held fixed.", file=out)
               if "art-recovered-reset" in trial["observations"]:
                   print("Reset compares a fresh process with the same suffix after three calls.", file=out)
+              for path, result in trial.get("sweep", {}).items():
+                  print(f"\n{path} failed {result['failed_sequences']} of 84 sequences. First discrepancy {result['first']}", file=out)
               print(f"\nDEX changed: {trial['dex_changed']}. Checkout: {trial['revision']}", file=out)
           PY
       - name: Preserve the individual trial
@@ -102,6 +109,7 @@ jobs:
             out/managed/receipt.json
             out/managed/replay.json
             out/managed/*.jar
+            out/managed/assembly/smali/golden/*.smali
             out/managed/overlay/*.java
             out/managed/decoded/sources/golden/*.java
           retention-days: 7

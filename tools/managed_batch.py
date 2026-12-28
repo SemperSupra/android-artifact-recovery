@@ -190,6 +190,9 @@ def check(report):
                 "art-contrast": "DIFFERENT", "art-missing": "UNKNOWN"}
     labels = {"driver", "original", "recovered"}
     if name in STATEFUL:
+        labels.add("assembly")
+        expected.update({"art-assembly": "MATCH", "art-assembly-reset": "DIFFERENT"})
+        check_sweep(name, report["sweep"])
         require(report["helper_source"] == sha(GOLDENS / (name + "Memory.java")), "helper drift")
         for vm in ("host", "art"):
             for impl in ("original", "recovered"):
@@ -229,6 +232,121 @@ def check(report):
     require(report["profile"][:3] == ["35", "x86_64", "1"], "wrong emulator")
 
 
+def reassemble(report, platform):
+    """Feed the original DEX to Apktool in a resource-free APK. No Java overlay."""
+    tools = platform.parents[2] / "build-tools/35.0.0"
+    apktool = Path(os.environ["RUNNER_TEMP"]) / "apktool.jar"
+    report["tools"]["apktool_sha256"] = sha(apktool)
+    manifest = OUT / "AndroidManifest.xml"
+    manifest.write_text('<manifest package="golden.trial"><application/></manifest>')
+    apk = OUT / "input.apk"
+    command(tools / "aapt2", "link", "-I", platform, "--manifest", manifest, "-o", apk)
+    with zipfile.ZipFile(apk, "a") as package:
+        package.write(OUT / "original.dex", "classes.dex")
+    tree = OUT / "assembly"
+    command("java", "-jar", apktool, "d", "-r", "-o", tree, apk)
+    report["smali"] = smali_hashes(OUT, report["case"])
+    require(not (tree / "classes.dex").exists(), "unexpected DEX passthrough")
+    rebuilt = OUT / "rebuilt.apk"
+    command("java", "-jar", apktool, "b", "-f", "-o", rebuilt, tree)
+    with zipfile.ZipFile(rebuilt) as package:
+        require(package.namelist().count("classes.dex") == 1, "missing or duplicate DEX")
+        data = package.read("classes.dex")
+    jar = OUT / "assembly.jar"
+    with zipfile.ZipFile(jar, "w") as archive:
+        archive.writestr("classes.dex", data)
+    report["dex"]["assembly"] = hashlib.sha256(data).hexdigest()
+    report["containers"]["assembly"] = sha(jar)
+
+
+def smali_hashes(root, case):
+    files = root / "assembly/smali/golden"
+    require({p.stem for p in files.glob("*.smali")} == {case, case + "Memory"}, "assembly class set")
+    return {p.name: sha(p) for p in files.glob("*.smali")}
+
+
+def sequences():
+    for length in (1, 2, 3):
+        yield from itertools.product((-1, 0, 1, 2), repeat=length)
+
+
+def sweep_inputs(case):
+    reset = -30 if case == "Ledger" else 0
+    return [x for seq in sequences() for x in (reset, *seq)]
+
+
+def sweep_result(case, outputs):
+    """Find the first failing prefix in length order without assuming a specific fault."""
+    require(len(outputs) == len(sweep_inputs(case)), "incomplete sweep")
+    offset, failures, first = 0, 0, None
+    for seq in sequences():
+        require(outputs[offset] == 0, "reset barrier failed")
+        offset += 1
+        for index, (_, wanted) in enumerate(expected_rows(case, seq)):
+            got = outputs[offset + index]
+            if got != wanted:
+                failures += 1
+                if first is None:
+                    first = {"inputs": list(seq[:index + 1]), "expected": wanted, "observed": got}
+                break
+        offset += len(seq)
+    return {"failed_sequences": failures, "first": first}
+
+
+def sweep_paths(case):
+    paths = ["original", "recovered", "assembly", "mutant"]
+    if case == "Peak":
+        paths.append("candidate")
+    return paths
+
+
+def sweep(report, adb, remote):
+    case = report["case"]
+    inputs = sweep_inputs(case)
+    report["sweep"] = {}
+    for label in sweep_paths(case):
+        path = f"{remote}/driver.jar:{remote}/{label}.jar"
+
+        def run(values):
+            raw = command(*adb, "shell", "env", "CLASSPATH=" + path, "app_process",
+                          "/system/bin", "golden.Probe", case, *map(str, values))
+            lines = raw.splitlines()
+            require(len(lines) == len(values), "incomplete ART output")
+            outputs = [int(line.split()[-1]) for line in lines]
+            require(lines == [f"ROW {x} {y}" for x, y in zip(values, outputs)], "ART row drift")
+            return outputs
+
+        outputs = run(inputs)
+        result = sweep_result(case, outputs)
+        witness = result["first"]
+        record = {"outputs": outputs, "result": result}
+        if witness:
+            record["fresh"] = run(witness["inputs"])
+        report["sweep"][label] = record
+        print("sweep", label, result, flush=True)
+
+
+def check_sweep(case, records):
+    require(set(records) == set(sweep_paths(case)), "sweep paths")
+    inputs = sweep_inputs(case)
+    for label, record in records.items():
+        outputs = record["outputs"]
+        result = sweep_result(case, outputs)
+        require(record["result"] == result, "sweep summary drift")
+        wanted = expected_rows(case, inputs, mutant=label == "mutant")
+        if case == "Peak" and label == "recovered":
+            wanted = [[x, 0] for x in inputs]
+        require(outputs == [y for _, y in wanted], "unexpected sweep behavior")
+        witness = result["first"]
+        if witness:
+            fresh = expected_rows(case, witness["inputs"], mutant=label == "mutant")
+            values = [y for _, y in fresh] if label == "mutant" else [0] * len(fresh)
+            require(record["fresh"] == values and values[-1] == witness["observed"],
+                    "fresh process did not reproduce discrepancy")
+        else:
+            require("fresh" not in record, "unexpected fresh trial")
+
+
 def build(report):
     case = report["case"]
     platform = Path(os.environ["ANDROID_HOME"]) / "platforms/android-35/android.jar"
@@ -262,6 +380,8 @@ def build(report):
     compile_one("original", GOLDENS / (case + ".java"), case)
     with zipfile.ZipFile(OUT / "original.jar") as original:
         (OUT / "original.dex").write_bytes(original.read("classes.dex"))
+    if case in STATEFUL:
+        reassemble(report, platform)
     command(jadx, "--no-res", "-d", OUT / "decoded", OUT / "original.dex")
     source = OUT / "decoded/sources/golden" / (case + ".java")
     report["raw_java"] = sha(source)
@@ -331,12 +451,15 @@ def android(report):
         trials["mutant"] = inputs
     if report["case"] == "Peak":
         trials["candidate"] = inputs
+    if report["case"] in STATEFUL:
+        trials["assembly"] = inputs
+        sweep(report, adb, remote)
     for label, sequence in trials.items():
-        impl = label if label in ("original", "mutant", "candidate") else "recovered"
+        impl = label if label in ("original", "mutant", "candidate", "assembly") else "recovered"
         path = f"{remote}/driver.jar:{remote}/{impl}.jar"
         cmd = [*adb, "shell", "env", "CLASSPATH=" + path, "app_process", "/system/bin"]
         observe(report, "art-" + label, cmd, sequence)
-        if report["case"] in STATEFUL and label in ("original", "recovered", "candidate"):
+        if report["case"] in STATEFUL and label in ("original", "recovered", "candidate", "assembly"):
             observe(report, f"art-{label}-reset", cmd, inputs[RESET_AT:])
 
 
@@ -355,6 +478,7 @@ def replay(path, case, revision):
     source = path / "decoded/sources/golden" / (case + ".java")
     require(sha(source) == report["raw_java"], "raw source drift")
     if case in STATEFUL:
+        require(report["smali"] == smali_hashes(path, case), "smali drift")
         require(sha(source.parent / (case + "Memory.java")) == report["raw_helper"], "raw helper drift")
     if case == "Peak":
         overlay = path / "overlay"
@@ -365,6 +489,7 @@ def replay(path, case, revision):
                 "candidate source drift")
     return {"case": case, "run": report["run"], "revision": revision, "verdict": report["verdict"],
             "inputs": len(report["expected"]), "dex_changed": report["dex"]["original"] != report["dex"]["recovered"],
+            **({"sweep": {k: v["result"] for k, v in report["sweep"].items()}} if case in STATEFUL else {}),
             "observations": {k: v["verdict"] for k, v in report["runs"].items()}}
 
 
