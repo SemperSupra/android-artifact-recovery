@@ -21,7 +21,7 @@ class O0Tests(unittest.TestCase):
                          [store, "clobber", load], [load], [store, load, "clobber"]):
                 self.assertEqual(classify(abi, prefix + body + end), "UNKNOWN")
             block = prefix + [store, "replacement", store, load] + end
-            self.assertTrue(trial["same_slot"](abi, block))
+            self.assertFalse(trial["same_slot"](abi, block))
             block[4] = store.replace("0x6", "0x4")
             self.assertFalse(trial["same_slot"](abi, block))
             self.assertEqual(classify(abi, prefix + [store, load] + end[:-1]), "UNKNOWN")
@@ -38,3 +38,14 @@ class O0Tests(unittest.TestCase):
         self.assertEqual(numeric(rows[:-1]), "UNKNOWN")
         rows[1][-1] = rows[0][-1]
         self.assertEqual(numeric(rows), "DIFFERENT")
+
+    def test_volatile_reload(self):
+        block = ["movl %esi, -0x8(%rbp)", "callq 0xb6", "R_X86_64_PLT32 record_offset-0x4",
+                 "movw %ax, -0xa(%rbp)", "movl -0x8(%rbp), %eax", "movw %ax, -0xa(%rbp)",
+                 "movw -0xa(%rbp), %ax", "cwtl", "addq $0x10, %rsp", "popq %rbp", "retq"]
+        self.assertTrue(trial["same_slot"]("x86_64", block))
+        self.assertEqual(classify("x86_64", block), "UNKNOWN")
+        for index, value in ((4, "nop"), (5, "movw %ax, -0x6(%rbp)"), (7, "cltq")):
+            altered = block.copy()
+            altered[index] = value
+            self.assertFalse(trial["same_slot"]("x86_64", altered))

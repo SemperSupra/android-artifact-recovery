@@ -60,16 +60,15 @@ def classify(abi, lines):
 def same_slot(abi, lines):
     tail = after_call(abi, lines)
     if abi == "x86_64":
-        store = r"movw %ax, (-0x[0-9a-f]+\(%rbp\))"
-        reload = "movswl {}, %eax"
-    else:
-        store = r"stu?rh w[0-9]+, (\[(?:sp|x29), #-?0x[0-9a-f]+\])"
-        reload = "ldursh w0, {}" if tail and tail[0].startswith("sturh ") else "ldrsh w0, {}"
-    saved = [m[1] for line in tail if (m := re.fullmatch(store, line))]
-    return (len(saved) == 2 and saved[0] == saved[1] and
-            re.fullmatch(store, tail[0]) is not None and
-            any(re.fullmatch(store, line) and tail[i+1] == reload.format(saved[0])
-                for i, line in enumerate(tail[:-1]) if i > 0))
+        # The volatile load may be distinct from its sign extension.
+        first = "movw %ax, -0xa(%rbp)"
+        if "movl %esi, -0x8(%rbp)" not in lines or tail[:3] != [first, "movl -0x8(%rbp), %eax", first]:
+            return False
+        return tail[3:] in (["movswl -0xa(%rbp), %eax", "addq $0x10, %rsp", "popq %rbp", "retq"],
+                            ["movw -0xa(%rbp), %ax", "cwtl", "addq $0x10, %rsp", "popq %rbp", "retq"])
+    return (abi == "arm64-v8a" and "str w1, [sp, #0x8]" in lines and
+            tail == ["strh w0, [sp, #0x6]", "ldr w8, [sp, #0x8]", "strh w8, [sp, #0x6]",
+                     "ldrsh w0, [sp, #0x6]", "ldp x29, x30, [sp, #0x10]", "add sp, sp, #0x20", "ret"])
 
 
 def numeric(rows):

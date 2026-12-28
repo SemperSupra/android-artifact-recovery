@@ -20,3 +20,10 @@ rebuild, all numeric results, a differing crossed comparison and
 UNKNOWN for missing rows. This training case was designed with access
 to earlier listings. It cannot determine the original type or qualify
 unseen binaries, Android ART or device behavior.
+
+[First run](https://github.com/SemperSupra/android-artifact-recovery/actions/runs/52303343898)
+confirmed the overwrite on Arm64. The x86-64 control check failed because
+the volatile reload and sign extension were separate instructions. Keep
+that failure. The revised check requires the replacement input, both
+writes to the same slot and the complete reload and return sequence.
+Neither form attributes the last extension to the helper.
