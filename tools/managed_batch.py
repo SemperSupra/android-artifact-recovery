@@ -18,13 +18,17 @@ CASES = {
     "Streak": [0, -1, 7, 11, 100, 101, 1212, 222103, 120003, 33322333, 1000000000,
                12233445, 445555, 2147483647, 909090909, 1111111111],
     "Fare": [0, -1, 9, 10, 11, 25, 26, 55, 56, 70, 71, 325, 326, 1440, 1441, 100],
-}
-CASES.update({
     "Clock": [-2147483648, -1441, -1440, -1, 0, 1, 1440, 2147483647],
     "Bins": [-2147483648, -1, 0, 1, 23, 24, 25, 2147483647],
     "Clamp": [-2147483648, -129, -128, -127, 0, 127, 128, 2147483647],
-})
+    "Ticket": [99, 105, 106, 215, 316, 446, 499, 500],
+    "Turns": [-1, 0, 111, 121, 1221, 54321, 101010, 2147483647],
+    "Ratio": [-2147483648, -1, 0, 1, 7, 1200, 1201, 2147483647],
+}
 MUTATIONS = {
+    "Ticket": ("case 1: return 30", "case 1: return 35"),
+    "Turns": ("turns++", "turns += 2"),
+    "Ratio": ("return -2", "return -3"),
     "Clock": ("minute < 0", "minute <= 0"),
     "Bins": ("(x - 1)", "(x - 0)"),
     "Clamp": ("return 127", "return 126"),
@@ -55,10 +59,28 @@ def reference(case, x):
         return -1 if x < 0 else (x + 23) // 24
     if case == "Clamp":
         return min(127, max(-128, x))
+    if case == "Ticket":
+        zone, minutes = divmod(x, 100)
+        if zone not in range(1, 5):
+            return -1
+        return min(300, len(range(5, minutes, 10)) * (30, 45, 45, 70)[zone - 1])
+    if case == "Turns":
+        if x < 0:
+            return -1
+        digits = [digit for digit, _ in itertools.groupby(str(x))]
+        return sum((a < b) != (b < c) for a, b, c in zip(digits, digits[1:], digits[2:]))
+    if case == "Ratio":
+        return -1 if x < 0 else (-2 if x == 0 else 1200 // x)
     raise ValueError(case)
 
 
 def faulty(case, x):
+    if case == "Ticket" and 100 <= x < 200:
+        return min(300, len(range(5, x % 100, 10)) * 35)
+    if case == "Turns" and x >= 0:
+        return 2 * reference(case, x)
+    if case == "Ratio" and x == 0:
+        return -3
     if case == "Clock" and x % 1440 == 0:
         return 1440
     if case == "Bins" and x > 0 and x % 24 == 0:
