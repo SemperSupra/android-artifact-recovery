@@ -20,3 +20,12 @@ The reader checks the recorded outputs against the source reference.
 The executable is transient. A successful replay covers the observed
 static core only. It cannot certify APK loading, JNI, Bionic shared
 library resolution, ART, a system image or a physical device.
+
+## Arm64 layout constraint
+
+The first Arm64 trial aborted before producing a payload observation.
+Bionic reported 8-byte TLS alignment where it required at least 64.
+The Arm64 build now links a separate 64-byte-aligned thread-local byte.
+The observer records the layout object and verifies the PT_TLS alignment
+before execution. The payload and stdin driver remain unchanged. This
+qualifies only the resulting static link configuration.

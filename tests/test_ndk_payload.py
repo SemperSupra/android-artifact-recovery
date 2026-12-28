@@ -14,7 +14,12 @@ class TestNdk(unittest.TestCase):
         struct.pack_into("<Q", image, 32, 64)
         struct.pack_into("<HH", image, 54, 56, 2)
         struct.pack_into("<I", image, 64, 1)
-        api["elf_check"](image, 183)
+        struct.pack_into("<I", image, 120, 7)
+        struct.pack_into("<Q", image, 168, 8)
+        with self.assertRaisesRegex(ValueError, "TLS alignment"):
+            api["elf_check"](image, 183)
+        struct.pack_into("<Q", image, 168, 64)
+        self.assertEqual(api["elf_check"](image, 183), [64])
         for data, arch in [(image, 62), (image[:-1], 183), (b"", 183)]:
             with self.assertRaises(ValueError):
                 api["elf_check"](data, arch)

@@ -17,6 +17,9 @@ base = runpy.run_path(str(Path(__file__).with_name("qualify_native_observations.
 TARGETS = {"arm64-v8a": ("aarch64", 183), "x86_64": ("x86_64", 62)}
 VERSION = "27.0.12077973"
 API = 26
+# The static Arm64 Bionic runtime requires 64-byte PT_TLS alignment.
+# Keep this layout-only object outside the payload and its driver.
+ARM_LAYOUT = 'extern "C" { alignas(64) thread_local char aar_tls_alignment; }'
 SCOPE = "Static Android NDK payload on x86_64 Linux under QEMU user mode"
 
 
@@ -37,6 +40,12 @@ def elf_check(data, machine):
     require(size == 56 and count and offset + size * count <= len(data), "program header bounds")
     kinds = {struct.unpack_from("<I", data, offset + size * i)[0] for i in range(count)}
     require(1 in kinds and 3 not in kinds, "load segment or dynamic interpreter")
+    tls = [struct.unpack_from("<Q", data, start + 48)[0]
+           for start in range(offset, offset + size * count, size)
+           if struct.unpack_from("<I", data, start)[0] == 7]
+    if machine == 183:
+        require(len(tls) == 1 and tls[0] >= 64, "Arm64 Bionic TLS alignment")
+    return tls
 
 
 def identity():
@@ -80,14 +89,22 @@ def execute(abi):
               "machine": machine, "sources": sources(), "vectors": vector_info(), "tools": tools, "trials": {}}
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "probe"
+        extra = []
+        if machine == 183:
+            obj = Path(tmp) / "layout.o"
+            subprocess.run([compiler, "--target=" + target, "-std=c++17", "-fno-emulated-tls",
+                            "-x", "c++", "-c", "-", "-o", obj], input=ARM_LAYOUT.encode(),
+                           timeout=45, check=True)
+            result["layout"] = {"source_sha256": base["digest"](ARM_LAYOUT.encode()), "object_sha256": digest(obj)}
+            extra = [obj, "-Wl,-u,aar_tls_alignment"]
         for opt in ("-O0", "-O2"):
             subprocess.run([compiler, "--target=" + target, "-static", "-std=c++17", opt, "-I", base["CPP"],
-                            *base["SOURCES"][:2], "-o", binary], timeout=90, check=True)
-            elf_check(binary.read_bytes(), machine)
+                            *base["SOURCES"][:2], *extra, "-o", binary], timeout=90, check=True)
+            tls = elf_check(binary.read_bytes(), machine)
             def observe(data):
                 return base["observe"]([emulator, binary], data)
             rows = {k: observe(v) for k, v in base["VECTORS"].items()}
-            result["trials"][opt] = {"binary_sha256": digest(binary), "observations": rows,
+            result["trials"][opt] = {"binary_sha256": digest(binary), "observations": rows, "tls_alignments": tls,
                                      "oversize": observe(bytes(4097))}
     return result
 
@@ -106,6 +123,10 @@ def verify(doc, abi, run, revision):
     require(set(doc["trials"]) == {"-O0", "-O2"}, "optimization coverage")
     for trial in doc["trials"].values():
         require(len(bytes.fromhex(trial["binary_sha256"])) == 32, "binary identity")
+        if machine == 183:
+            require(doc["layout"]["source_sha256"] == base["digest"](ARM_LAYOUT.encode()) and
+                    len(bytes.fromhex(doc["layout"]["object_sha256"])) == 32, "layout object")
+            require(len(trial["tls_alignments"]) == 1 and trial["tls_alignments"][0] >= 64, "alignment")
         rows = trial["observations"]
         require(rows.keys() == doc["vectors"].keys(), "vector set")
         for key, row in rows.items():
