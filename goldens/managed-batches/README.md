@@ -69,6 +69,24 @@ normal and fresh-process output. Only the original and candidate show
 the expected Peak state transition. The raw reset verdict compares
 against the original warm history and cannot establish raw state retention.
 
+## Independent DEX comparison and short sequences
+
+Ledger, Peak and Series also wrap the original DEX in a minimal APK.
+Apktool disassembles and rebuilds both classes before Java decompilation.
+The assembly path runs the resulting DEX on ART. It uses neither the
+recovered Java nor the source-informed repair. Check the Smali digests
+and DEX comparison before describing the extent of the transformation.
+
+For each implementation the runner enumerates all 84 sequences of length
+one through three over -1, 0, 1 and 2. A verified reset input precedes
+each sequence (-30 for Ledger and zero otherwise). Each path records 312
+outputs including those reset calls. The comparison counts each failing
+sequence once and selects the first differing prefix in length order.
+Any such prefix must reproduce in a fresh process. Missing rows, failed
+resets and incomplete execution invalidate the trial. A clean sweep only
+covers this finite domain. The full trial also tests sampled sequences
+and fresh-process suffixes.
+
 ## Recheck one batch
 
 Unpack the managed-CASE artifact into an empty directory. From a matching
