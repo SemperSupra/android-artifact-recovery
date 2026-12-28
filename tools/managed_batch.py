@@ -94,8 +94,8 @@ def command(*args):
 def classify(result, wanted):
     if result["exit"] != 0:
         return "UNKNOWN"
-    rows = [s for s in result["stdout"].splitlines() if s.startswith("ROW ")]
-    if len(rows) != len(wanted):
+    rows = result["stdout"].splitlines()
+    if len(rows) != len(wanted) or any(not s.startswith("ROW ") for s in rows):
         return "UNKNOWN"
     try:
         pairs = [list(map(int, row.split()[1:])) for row in rows]

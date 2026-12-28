@@ -35,8 +35,8 @@ successful fault detection.
 
 The reversed control must report DIFFERENT relative to the original order
 and match the exact reversed observations. This tests ordering. The missing
-control must report UNKNOWN and preserve all 15 expected prefix rows. A
-failed process cannot pass as a missing observation.
+control must report UNKNOWN and preserve the first 15 or 23 rows.
+A failed process cannot pass as a missing observation.
 
 ## Recheck one batch
 
@@ -55,5 +55,5 @@ On a failed job, inspect the first failed step and any partial receipt. A
 resource gate before execution leaves behavior unknown. Keep outcomes by
 case. An identical DEX digest can occur after recompilation. Neither digest
 equality nor a finite sample establishes general semantic equivalence.
-These cases are public calibration inputs. They are unsuitable as unseen
-holdouts.
+Published sample seeds and boundary inputs are calibration data. Draw a
+fresh sample for each new trial.

@@ -21,7 +21,8 @@ class ManagedCases(unittest.TestCase):
         self.assertEqual(batch.classify(result, expected), "MATCH")
         self.assertEqual(batch.classify(result, [[0, 3], [1, 7]]), "DIFFERENT")
         for record in (dict(result, exit=1), dict(result, stdout="ROW 0 3"),
-                       dict(result, stdout="ROW 0 3\nROW 1 ?")):
+                       dict(result, stdout="ROW 0 3\nROW 1 ?"),
+                       dict(result, stdout=result["stdout"] + "unexpected\n")):
             self.assertEqual(batch.classify(record, expected), "UNKNOWN")
 
     def test_sampling_and_faults(self):
