@@ -52,31 +52,32 @@ def classify(abi, lines):
     return "UNKNOWN"
 
 
-def split(raw):
+def split(raw, paths=PATHS):
     blocks = {}
     current = None
     for line in raw.splitlines():
         label = re.fullmatch(r"\s*[0-9a-f]+ <([^>]+)>:", line)
         if label:
             current = label[1]
-            require(current in PATHS and current not in blocks, "unexpected caller")
+            require(current in paths and current not in blocks, "unexpected caller")
             blocks[current] = []
         elif current and line.strip():
             row = re.fullmatch(r"\s*[0-9a-f]+:\s+(.+)", line)
             require(row is not None, "unrecognized listing")
             blocks[current].append(" ".join(row[1].split()))
-    require(set(blocks) == set(PATHS), "caller coverage")
+    require(set(blocks) == set(paths), "caller coverage")
     return blocks
 
 
-def build(abi, root):
+def build(abi, root, *, source=SRC / "callers.cpp", paths=PATHS, optimization="-O2"):
     helper = root / "helper.o"
     flags, arch, machine = base["compile_object"](abi, helper)
     obj = root / "callers.o"
-    subprocess.run([*flags, "-fno-lto", "-c", SRC / "callers.cpp", "-o", obj], check=True, timeout=60)
+    require(flags[-1] == "-O2" and optimization in ("-O0", "-O1", "-O2", "-Oz"), "caller flags")
+    subprocess.run([*flags[:-1], optimization, "-fno-lto", "-c", source, "-o", obj], check=True, timeout=60)
     reader = flags[0].with_name("llvm-objdump")
     listing = subprocess.check_output([reader, "-dr", "--no-show-raw-insn", obj], text=True, timeout=20)
-    blocks = split(listing)
+    blocks = split(listing, paths)
     report = {**ndk["identity"](), "abi": abi, "compiler": digest(flags[0]), "reader": digest(reader),
               "helper": digest(helper), "callers": digest(obj), "blocks": blocks,
               "uses": {k: classify(abi, v) for k, v in blocks.items()}}
@@ -100,9 +101,7 @@ def compare(rows, values, uses):
     return "MATCH"
 
 
-def run(abi, root):
-    report, flags, arch, machine, helper, obj = build(abi, root)
-    require(report == json.loads(os.environ["FROZEN"]), "rebuild or observation mismatch")
+def link(root, flags, machine, helper, obj, driver):
     extra = []
     if machine == 183:
         layout = root / "layout.o"
@@ -110,9 +109,16 @@ def run(abi, root):
                        input=ndk["ARM_LAYOUT"].encode(), check=True, timeout=45)
         extra = [layout, "-Wl,-u,aar_tls_alignment"]
     binary = root / "probe"
-    subprocess.run([*flags, "-static", SRC / "driver.cpp", helper, obj, *extra, "-o", binary],
+    subprocess.run([*flags, "-static", driver, helper, obj, *extra, "-o", binary],
                    check=True, timeout=90)
     tls = ndk["elf_check"](binary.read_bytes(), machine)
+    return binary, tls
+
+
+def run(abi, root):
+    report, flags, arch, machine, helper, obj = build(abi, root)
+    require(report == json.loads(os.environ["FROZEN"]), "rebuild or observation mismatch")
+    binary, tls = link(root, flags, machine, helper, obj, SRC / "driver.cpp")
     emulator = Path(shutil.which("qemu-" + arch) or "")
     values = base["u"]["values"] + [2727, 2728]
     raw = subprocess.check_output([emulator, binary], input="".join(f"{n}\n" for n in values),
