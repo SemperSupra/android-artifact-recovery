@@ -6,6 +6,8 @@ on:
       - .github/workflows/frame-stress.yml
       - goldens/frame-stress/**
       - tools/frame_stress.py
+      - tools/frame_bounds.py
+      - tests/test_frame_bounds.py
       - tests/test_frame_stress.py
 permissions:
   contents: read
@@ -20,7 +22,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - run: python3 -B -m unittest discover -s tests -p test_frame_stress.py
+      - run: python3 -B -m unittest discover -s tests -p 'test_frame_*.py'
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973"'
       - id: freeze
         run: python3 -I -B tools/frame_stress.py freeze arm64-v8a
@@ -36,7 +38,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - run: python3 -B -m unittest discover -s tests -p test_frame_stress.py
+      - run: python3 -B -m unittest discover -s tests -p 'test_frame_*.py'
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973"'
       - id: freeze
         run: python3 -I -B tools/frame_stress.py freeze x86_64
@@ -56,7 +58,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - run: python3 -B -m unittest discover -s tests -p test_frame_stress.py
+      - run: python3 -B -m unittest discover -s tests -p 'test_frame_*.py'
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973"'
       - run: |
           sudo apt-get update

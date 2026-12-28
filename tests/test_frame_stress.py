@@ -36,13 +36,14 @@ class FrameStress(unittest.TestCase):
         self.assertEqual(observed["removed"], ["UNKNOWN", "UNKNOWN"])
 
     def test_disposition(self):
-        observations = {p: dict(flow="UNKNOWN", baseline="UNKNOWN", removed=["UNKNOWN"] * 2,
+        observations = {p: dict(bounds="UNKNOWN", bounds_removed="UNKNOWN", flow="UNKNOWN", baseline="UNKNOWN", removed=["UNKNOWN"] * 2,
                                 branches=int(p == "path_d")) for p in stress["paths"]}
         report = dict(optimization="-O0", observations=observations,
                       results=dict(actual="MATCH", flipped="DIFFERENT", missing="UNKNOWN"))
         check = stress["validate"]
         check(report)
-        for key, value in [("flow", "SIGN16"), ("baseline", "ZERO16"),
+        for key, value in [("bounds", "SIGN16"), ("bounds_removed", "ZERO16"),
+                           ("flow", "SIGN16"), ("baseline", "ZERO16"),
                            ("branches", 0), ("removed", ["UNKNOWN", "ZERO16"])]:
             changed = dict(observations, path_d=dict(observations["path_d"], **{key: value}))
             with self.assertRaises(ValueError):
