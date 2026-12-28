@@ -4,6 +4,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import managed_batch as batch
+from select_managed import route
 
 
 class ManagedCases(unittest.TestCase):
@@ -96,3 +97,24 @@ class ManagedCases(unittest.TestCase):
                     batch.sweep_result(case, invalid)
         self.assertEqual(batch.sweep_result("Peak", [0] * 312)["first"],
                          {"inputs": [1], "expected": 1, "observed": 0})
+
+    def test_select_requires_concordant_replay(self):
+        obs = {f"{vm}-{impl}": "MATCH" for vm in ("host", "art")
+               for impl in ("original", "recovered")}
+        self.assertEqual(route(obs), "recovered")
+        obs.update({"art-assembly": "MATCH", "art-candidate": "MATCH"})
+        sweep = {key: {"failed_sequences": 0} for key in ("original", "recovered", "assembly")}
+        self.assertEqual(route(obs, sweep), "recovered")
+        obs["host-recovered"] = "DIFFERENT"
+        self.assertIsNone(route(obs, sweep))
+        obs["art-recovered"] = "DIFFERENT"
+        self.assertIsNone(route(obs))
+        self.assertIsNone(route(obs, sweep))
+        sweep["recovered"]["failed_sequences"] = 70
+        self.assertEqual(route(obs, sweep), "assembly")
+        for key in ("art-assembly", "host-original", "art-original", "host-recovered", "art-recovered"):
+            self.assertIsNone(route({**obs, key: "UNKNOWN"}, sweep))
+        for key in sweep:
+            self.assertIsNone(route({**obs}, {**sweep, key: {}}))
+        sweep["assembly"]["failed_sequences"] = 1
+        self.assertIsNone(route(obs, sweep))
