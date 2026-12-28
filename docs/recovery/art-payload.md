@@ -47,3 +47,20 @@ one emulator profile. It does not install an application, reconstruct native
 code, execute ARM instructions or establish equivalence beyond these inputs.
 An identical DEX digest indicates a byte-preserving round trip. A changed
 digest alone says nothing about a behavioral change.
+
+## Software Arm64 guest experiment
+
+Two separate jobs request stock default Arm64 images for API 26 and 27
+on disposable x86-64 hosts. CPU acceleration is off. Each job requires a
+completed boot, the selected API, arm64-v8a, an emulator property and an
+explicit 64-bit ART process. Both APK variants use the original Arm64
+JNI library. Failure before observation leaves behavior unknown.
+
+After checking the GitHub archive digest, use the expected API from the
+job and its checkout SHA. For the API 26 trial, for example,
+
+    python3 -I -B tools/replay_art_payload.py ./arm-art-26 --revision "$CHECKOUT_SHA" --arm-api 26
+
+Use --arm-api 27 for the other job. Omitting the flag requires the
+existing API 35 x86-64 profile. Results apply only to the observed image,
+fixture and inputs. These trials cannot establish physical device behavior.
