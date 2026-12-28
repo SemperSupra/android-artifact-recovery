@@ -25,7 +25,11 @@ CASES = {
     "Turns": [-1, 0, 111, 121, 1221, 54321, 101010, 2147483647],
     "Ratio": [-2147483648, -1, 0, 1, 7, 1200, 1201, 2147483647],
 }
+STATEFUL = ("Ledger", "Peak", "Series")
+RESET_AT = 3
+CASES.update({name: [5, 4, 2, 1, -3, 0, 25, -30] for name in STATEFUL})
 MUTATIONS = {
+    **{name: ("session.step(x)", f"new {name}Memory().step(x)") for name in STATEFUL},
     "Ticket": ("case 1: return 30", "case 1: return 35"),
     "Turns": ("turns++", "turns += 2"),
     "Ratio": ("return -2", "return -3"),
@@ -105,6 +109,29 @@ def trial_inputs(case, seed):
     return values
 
 
+def expected_rows(case, inputs, mutant=False):
+    if case not in STATEFUL:
+        oracle = faulty if mutant else reference
+        return [[x, oracle(case, x)] for x in inputs]
+    rows = []
+    state = 0
+    for x in inputs:
+        if mutant:
+            state = 0
+        if case == "Ledger":
+            state = min(20, max(0, state + x))
+        elif case == "Peak":
+            state = max(state, x) if x else 0
+        else:
+            state = state + 1 if x > 0 else 0
+        rows.append([x, state])
+    return rows
+
+
+def comparison_rows(rows, label):
+    return rows[RESET_AT:] if label.endswith("-reset") else rows
+
+
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -135,14 +162,14 @@ def observe(report, label, cmd, inputs):
     record = {"exit": cp.returncode, "stdout": cp.stdout, "stderr": cp.stderr[-2048:],
               "inputs": inputs}
     report["runs"][label] = record
-    record["verdict"] = classify(record, report["expected"])
+    record["verdict"] = classify(record, comparison_rows(report["expected"], label))
     print(label, record["verdict"], record["stderr"][:512], flush=True)
 
 
 def check(report):
     name = report["case"]
     inputs = trial_inputs(name, report.get("seed"))
-    rows = [[x, reference(name, x)] for x in inputs]
+    rows = expected_rows(name, inputs)
     require(report["expected"] == rows, "reference drift")
     require(report["source"] == sha(GOLDENS / (name + ".java")), "source drift")
     require(report["probe"] == sha(GOLDENS / "Probe.java"), "probe drift")
@@ -150,6 +177,11 @@ def check(report):
                 "art-original": "MATCH", "art-recovered": "MATCH",
                 "art-contrast": "DIFFERENT", "art-missing": "UNKNOWN"}
     labels = {"driver", "original", "recovered"}
+    if name in STATEFUL:
+        require(report["helper_source"] == sha(GOLDENS / (name + "Memory.java")), "helper drift")
+        for vm in ("host", "art"):
+            for impl in ("original", "recovered"):
+                expected[f"{vm}-{impl}-reset"] = "DIFFERENT"
     if name in MUTATIONS:
         labels.add("mutant")
         expected.update({"host-mutant": "DIFFERENT", "art-mutant": "DIFFERENT"})
@@ -158,14 +190,16 @@ def check(report):
     for label, verdict in expected.items():
         rec = report["runs"][label]
         sequence = inputs
-        if label == "art-contrast":
+        if label.endswith("-reset"):
+            sequence = inputs[RESET_AT:]
+        elif label == "art-contrast":
             sequence = inputs[::-1]
         elif label == "art-missing":
             sequence = inputs[:-1]
         require(rec["inputs"] == sequence, label + " input drift")
-        require(rec["verdict"] == classify(rec, rows) == verdict, label + " verdict")
-        oracle = faulty if label.endswith("-mutant") else reference
-        require(classify(rec, [[x, oracle(name, x)] for x in sequence]) == "MATCH",
+        require(rec["verdict"] == classify(rec, comparison_rows(rows, label)) == verdict, label + " verdict")
+        actual = expected_rows(name, sequence, mutant=label.endswith("-mutant"))
+        require(classify(rec, actual) == "MATCH",
                 label + " unexpected observations")
     require(report["device_files"] == report["containers"], "device identity mismatch")
     require(set(report["containers"]) == set(report["dex"]) == labels, "missing container")
@@ -186,12 +220,16 @@ def build(report):
         classes = OUT / label
         classes.mkdir()
         # Never put the original, probe or another implementation on the compiler path.
+        sources = [source]
+        if cls in STATEFUL:
+            directory = source.parent if label == "recovered" else GOLDENS
+            sources.append(directory / (cls + "Memory.java"))
         command("javac", "--release", "8", "-g:none", "-proc:none", "-classpath", classes,
-                "-d", classes, source)
-        bytecode = classes / "golden" / (cls + ".class")
-        require(list(classes.rglob("*.class")) == [bytecode], "unexpected class set")
+                "-d", classes, *sources)
+        bytecode = [classes / "golden" / (p.stem + ".class") for p in sources]
+        require(set(classes.rglob("*.class")) == set(bytecode), "unexpected class set")
         target = OUT / (label + ".jar")
-        command(d8, "--release", "--min-api", "26", "--lib", platform, "--output", target, bytecode)
+        command(d8, "--release", "--min-api", "26", "--lib", platform, "--output", target, *bytecode)
         with zipfile.ZipFile(target) as jar:
             require(jar.namelist() == ["classes.dex"], "unexpected DEX set")
             report["dex"][label] = hashlib.sha256(jar.read("classes.dex")).hexdigest()
@@ -204,7 +242,13 @@ def build(report):
     command(jadx, "--no-res", "-d", OUT / "decoded", OUT / "original.dex")
     source = OUT / "decoded/sources/golden" / (case + ".java")
     report["raw_java"] = sha(source)
+    if case in STATEFUL:
+        helper = case + "Memory.java"
+        report["helper_source"] = sha(GOLDENS / helper)
+        report["raw_helper"] = sha(source.parent / helper)
     compile_one("recovered", source, case)
+    if case in STATEFUL:
+        require(report["raw_helper"] == sha(source.parent / helper), "recovered helper changed")
     require(report["raw_java"] == sha(source), "recovered source changed")
     implementations = ["original", "recovered"]
     if case in MUTATIONS:
@@ -218,9 +262,12 @@ def build(report):
         # Draw new examples after compilation. Save the seed for offline verification.
         report["seed"] = secrets.token_hex(16)
     inputs = trial_inputs(case, report.get("seed"))
-    report["expected"] = [[x, reference(case, x)] for x in inputs]
+    report["expected"] = expected_rows(case, inputs)
     for label in implementations:
-        observe(report, "host-" + label, ["java", "-cp", f"{OUT}/driver:{OUT}/{label}"], inputs)
+        cmd = ["java", "-cp", f"{OUT}/driver:{OUT}/{label}"]
+        observe(report, "host-" + label, cmd, inputs)
+        if case in STATEFUL and label != "mutant":
+            observe(report, f"host-{label}-reset", cmd, inputs[RESET_AT:])
 
 
 def android(report):
@@ -253,8 +300,10 @@ def android(report):
     for label, sequence in trials.items():
         impl = label if label in ("original", "mutant") else "recovered"
         path = f"{remote}/driver.jar:{remote}/{impl}.jar"
-        observe(report, "art-" + label,
-                [*adb, "shell", "env", "CLASSPATH=" + path, "app_process", "/system/bin"], sequence)
+        cmd = [*adb, "shell", "env", "CLASSPATH=" + path, "app_process", "/system/bin"]
+        observe(report, "art-" + label, cmd, sequence)
+        if report["case"] in STATEFUL and label in ("original", "recovered"):
+            observe(report, f"art-{label}-reset", cmd, inputs[RESET_AT:])
 
 
 def replay(path, case, revision):
@@ -271,6 +320,8 @@ def replay(path, case, revision):
                     label + " DEX drift")
     source = path / "decoded/sources/golden" / (case + ".java")
     require(sha(source) == report["raw_java"], "raw source drift")
+    if case in STATEFUL:
+        require(sha(source.parent / (case + "Memory.java")) == report["raw_helper"], "raw helper drift")
     return {"case": case, "run": report["run"], "revision": revision, "verdict": "PASS",
             "inputs": len(report["expected"]), "dex_changed": report["dex"]["original"] != report["dex"]["recovered"],
             "observations": {k: v["verdict"] for k, v in report["runs"].items()}}

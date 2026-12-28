@@ -24,9 +24,9 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 9
+      max-parallel: 12
       matrix:
-        case: [Month, Streak, Fare, Clock, Bins, Clamp, Ticket, Turns, Ratio]
+        case: [Month, Streak, Fare, Clock, Bins, Clamp, Ticket, Turns, Ratio, Ledger, Peak, Series]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -86,6 +86,8 @@ jobs:
               print("\nThe contrast reverses input order. The missing control omits the last row.", file=out)
               if "art-mutant" in trial["observations"]:
                   print("The mutant changes implementation behavior with inputs held fixed.", file=out)
+              if "art-recovered-reset" in trial["observations"]:
+                  print("Reset compares a fresh process with the same suffix after three calls.", file=out)
               print(f"\nDEX changed: {trial['dex_changed']}. Checkout: {trial['revision']}", file=out)
           PY
       - name: Preserve the individual trial
