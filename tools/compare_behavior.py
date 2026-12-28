@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 import argparse
+import hashlib
 import json
 import pathlib
 
@@ -18,6 +19,7 @@ def read_observation(path: pathlib.Path) -> dict[str, str]:
 
 def main() -> int:
     p = argparse.ArgumentParser()
+    p.add_argument("--artifact", type=pathlib.Path, help="original artifact for this comparison")
     p.add_argument("--original", required=True)
     p.add_argument("--candidate")
     p.add_argument("--candidate-state", required=True,
@@ -38,6 +40,13 @@ def main() -> int:
         "candidate_detail": a.candidate_detail,
         "comparison": {},
     }
+
+    if a.artifact:
+        digest = hashlib.sha256()
+        with a.artifact.open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        doc["artifact"] = {"sha256": digest.hexdigest()}
 
     if a.candidate_state == "executed" and a.candidate:
         candidate = read_observation(pathlib.Path(a.candidate))

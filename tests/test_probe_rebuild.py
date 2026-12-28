@@ -1,3 +1,4 @@
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -22,8 +23,10 @@ class RebuildProbeTests(unittest.TestCase):
                 "-c",
                 "import pathlib; p=pathlib.Path('app/build/outputs/apk/debug'); p.mkdir(parents=True); (p/'app-debug.apk').write_bytes(b'apk')",
             ]
+            artifact = pathlib.Path(td) / "original.apk"
+            artifact.write_bytes(b"fixture")
             cp = subprocess.run(
-                [sys.executable, str(SCRIPT), "--project", str(project), "--output", str(report), "--", *command],
+                [sys.executable, str(SCRIPT), "--artifact", str(artifact), "--project", str(project), "--output", str(report), "--", *command],
                 text=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -31,6 +34,7 @@ class RebuildProbeTests(unittest.TestCase):
             )
             self.assertEqual(cp.returncode, 0, cp.stderr)
             doc = json.loads(report.read_text())
+            self.assertEqual(doc["artifact"]["sha256"], hashlib.sha256(b"fixture").hexdigest())
             self.assertEqual(doc["status"], "REBUILDABLE-AS-EXPORTED")
             self.assertFalse(doc["repair_applied"])
             self.assertEqual(len(doc["outputs"]["apks"]), 1)

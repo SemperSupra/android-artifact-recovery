@@ -58,6 +58,8 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find goldens/kotlin-dex/app/build/outputs/apk/release -type f -name '*.apk' | head -n1)"
+          test -f "$apk"
+          echo "APK=$apk" >> "$GITHUB_ENV"
           mkdir -p out
           set +e
           "$RUNNER_TEMP/jadx/bin/jadx"             --export-gradle             --export-gradle-type android-app             -d out/recovered-gradle             "$apk"
@@ -70,7 +72,7 @@ jobs:
 
       - name: Probe unmodified recovered rebuild
         run: |
-          python3 tools/probe_rebuild.py             --project out/recovered-gradle             --output out/rebuild-report.json             --             gradle --no-daemon assembleDebug
+          python3 tools/probe_rebuild.py --artifact "$APK"             --project out/recovered-gradle             --output out/rebuild-report.json             --             gradle --no-daemon assembleDebug
           cat out/rebuild-report.json
 
       - name: Validate evidence contract

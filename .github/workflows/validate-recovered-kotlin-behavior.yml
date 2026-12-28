@@ -93,6 +93,8 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find goldens/kotlin-dex/app/build/outputs/apk/release -type f -name '*.apk' -print -quit)"
+          test -f "$apk"
+          echo "APK=$apk" >> "$GITHUB_ENV"
           set +e
           "$RUNNER_TEMP/jadx/bin/jadx" --no-res --no-imports --show-bad-code -d out/jadx "$apk" >out/jadx.stdout.txt 2>out/jadx.stderr.txt
           rc=$?
@@ -151,7 +153,7 @@ jobs:
           if [ "$CANDIDATE_STATE" = executed ]; then
             args+=(--candidate out/recovered-observation.txt)
           fi
-          python3 tools/compare_behavior.py "${args[@]}"
+          python3 tools/compare_behavior.py --artifact "$APK" "${args[@]}"
           cat out/behavior-comparison.json
 
       - name: Apply bounded repair transform
@@ -226,7 +228,7 @@ jobs:
           if [ "$CANDIDATE_STATE" = executed ]; then
             args+=(--candidate out/repaired-observation.txt)
           fi
-          python3 tools/compare_behavior.py "${args[@]}"
+          python3 tools/compare_behavior.py --artifact "$APK" "${args[@]}"
           cat out/repair-assisted-behavior-comparison.json
           python3 - <<'PY'
           import json

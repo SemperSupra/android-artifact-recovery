@@ -121,7 +121,7 @@ jobs:
           find out/recovered-gradle -type f | sort > out/evidence/recovered-gradle-files.txt
           test -s out/evidence/recovered-gradle-files.txt
 
-          python3 tools/probe_rebuild.py \
+          python3 tools/probe_rebuild.py --artifact "$APK" \
             --project out/recovered-gradle \
             --output out/evidence/rebuild-report.json \
             -- \
@@ -199,7 +199,7 @@ jobs:
           if [ "$CANDIDATE_STATE" = executed ]; then
             args+=(--candidate out/evidence/raw-observation.txt)
           fi
-          python3 tools/compare_behavior.py "${args[@]}"
+          python3 tools/compare_behavior.py --artifact "$APK" "${args[@]}"
 
       - name: Produce repair-assisted representation
         shell: bash
@@ -271,20 +271,20 @@ jobs:
           if [ "$CANDIDATE_STATE" = executed ]; then
             args+=(--candidate out/evidence/repaired-observation.txt)
           fi
-          python3 tools/compare_behavior.py "${args[@]}"
+          python3 tools/compare_behavior.py --artifact "$APK" "${args[@]}"
 
       - name: Synthesize raw and repair-assisted evidence summaries
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/summarize_recovery_evidence.py \
+          python3 tools/summarize_recovery_evidence.py --artifact "$APK" \
             --artifact-sha256 "$APK_SHA" \
             --static out/evidence/static-recovery.json \
             --rebuild out/evidence/rebuild-report.json \
             --behavior out/evidence/raw-behavior.json \
             --out out/evidence/summary-raw.json
 
-          python3 tools/summarize_recovery_evidence.py \
+          python3 tools/summarize_recovery_evidence.py --artifact "$APK" \
             --artifact-sha256 "$APK_SHA" \
             --static out/evidence/static-recovery.json \
             --rebuild out/evidence/rebuild-report.json \
@@ -308,6 +308,8 @@ jobs:
           summary_raw = json.loads((root / "summary-raw.json").read_text())
           summary_repaired = json.loads((root / "summary-repair-assisted.json").read_text())
 
+          for report in (rebuild, raw, repaired, summary_raw, summary_repaired):
+              assert report["artifact"]["sha256"] == static["artifact"]["sha256"]
           assert static["status"] in {"PASS", "PARTIAL"}
           assert not static.get("hard_failures")
           assert rebuild["status"] in {
