@@ -21,7 +21,8 @@ def classify(abi, lines):
     if abi == "x86_64":
         call = r"callq? .*"
         relocation = r"R_X86_64_PLT32 record_offset-0x4"
-        moves = {"movswl %ax, %eax": "SIGN16", "movzwl %ax, %eax": "ZERO16"}
+        # The implicit operands of cwtl (CWDE) are AX and EAX.
+        moves = {"cwtl": "SIGN16", "movswl %ax, %eax": "SIGN16", "movzwl %ax, %eax": "ZERO16"}
         frame = {"popq %rcx", "popq %rbp"}
         ends = {"retq", "ret"}
     elif abi == "arm64-v8a":
@@ -86,7 +87,8 @@ def compare(rows, values, uses):
     if len(rows) != len(values) or any(len(row) != 4 or row[0] != i
                                        for i, row in zip(values, rows)):
         return "UNKNOWN"
-    if set(uses) != set(PATHS) or sorted(uses.values()) != ["SIGN16", "UNKNOWN", "ZERO16"]:
+    if (set(uses) != set(PATHS) or uses["path_c"] != "UNKNOWN" or
+            {uses["path_a"], uses["path_b"]} != {"SIGN16", "ZERO16"}):
         return "UNKNOWN"
     for i, *outputs in rows:
         low = (i * 12 + 40) % 65536

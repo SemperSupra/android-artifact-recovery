@@ -20,6 +20,12 @@ class CallerTests(unittest.TestCase):
                           prefix + prefix + [signed, "ret"], [call, relocation + "x", signed, "ret"]):
                 self.assertEqual(classify(abi, block), "UNKNOWN")
 
+    def test_implicit_ax_extension(self):
+        prefix = ["pushq %rax", "callq 0x6 <path_a+0x6>", "R_X86_64_PLT32 record_offset-0x4"]
+        for move, outcome in (("cwtl", "SIGN16"), ("cbtw", "UNKNOWN"), ("cltq", "UNKNOWN")):
+            self.assertEqual(classify("x86_64", prefix + [move, "popq %rcx", "retq"]), outcome)
+        self.assertEqual(classify("x86_64", prefix + ["cwtl", "movzwl %ax, %eax", "retq"]), "UNKNOWN")
+
     def test_incomplete_listing(self):
         with self.assertRaises(ValueError):
             trial["split"]("00 <path_a>:")

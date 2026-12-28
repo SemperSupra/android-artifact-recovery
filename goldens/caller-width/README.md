@@ -20,3 +20,10 @@ Require 16 complete rows. Only 2728 and 5457 should separate signed
 and unsigned results. Swapping the two interpretations must disagree.
 Both targets must be reported separately. This measures authored static
 code, without JNI, Android ART or device execution.
+
+[First observation](https://github.com/SemperSupra/android-artifact-recovery/actions/runs/52294222736)
+passed Arm64 but failed x86-64. The x86-64 reader missed cwtl, the
+implicit AX to EAX sign extension. Preserve its UNKNOWN and the native
+rows. The subsequent training reader recognizes that instruction while
+rejecting byte and 64-bit variants. Keep the helper signature unresolved
+by this experiment.
