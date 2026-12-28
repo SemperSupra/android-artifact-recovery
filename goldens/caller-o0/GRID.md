@@ -17,3 +17,13 @@ Require all 32 input pairs to agree with the arithmetic oracle, swapping
 the last outputs between replacement pairs to differ and a missing row
 to remain unknown. Report distinct caller objects separately. These
 are correlated training measurements, not new independent examples.
+
+## Caller toolchain variation
+
+Repeat the grid with NDK 26.3.11579264 for the caller translation unit
+only. Keep NDK 27.0.12077973 for the helper, disassembly, driver and
+link. Include the original caller compiler as a concurrent control.
+Require distinct compiler digests and the same helper, disassembler,
+emulator and numeric rows. Compare instruction listings separately
+from object identities. Reuse all existing acceptance rules. Preserve
+any abstentions or failures before changing either reader.
