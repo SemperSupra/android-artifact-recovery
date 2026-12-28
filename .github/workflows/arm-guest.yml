@@ -74,6 +74,8 @@ jobs:
       - name: Boot software guest and run ART with the original Arm64 JNI library
         run: |
           set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb version
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd trial -port 5554 -accel off -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -no-metrics -memory 2048 > "$RUNNER_TEMP/guest.log" 2>&1 &
           pid=$!
