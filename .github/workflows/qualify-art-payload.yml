@@ -1,0 +1,83 @@
+name: Compare reassembled DEX on Android ART
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/qualify-art-payload.yml
+      - tests/fixtures/ArtPayloadProbe.java
+      - tests/test_art_payload.py
+      - tools/qualify_art_payload.py
+      - tools/qualify_native_observations.py
+      - goldens/jni-native/app/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/qualify-art-payload.yml
+      - tests/fixtures/ArtPayloadProbe.java
+      - tools/qualify_art_payload.py
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: Check verdict controls and prepare toolchain
+        run: |
+          python3 -B -m unittest discover -s tests -p test_art_payload.py
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+          curl -fsSL --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar -o "$RUNNER_TEMP/apktool.jar"
+          echo "66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa  $RUNNER_TEMP/apktool.jar" | sha256sum -c -
+      - name: Build original and compile isolated probe
+        run: |
+          gradle -p goldens/jni-native --no-daemon assembleRelease
+          mkdir -p out/art out/classes
+          cp goldens/jni-native/app/build/outputs/apk/release/app-release-unsigned.apk out/art/original.apk
+          platform="$ANDROID_HOME/platforms/android-35/android.jar"
+          javac --release 8 -cp "$platform" -d out/classes tests/fixtures/ArtPayloadProbe.java
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 26 --lib "$platform" --output out/art/driver.jar out/classes/ArtPayloadProbe.class
+      - name: Decode and reassemble managed code
+        run: |
+          java -jar "$RUNNER_TEMP/apktool.jar" d -r -o out/decoded out/art/original.apk
+          cp out/decoded/smali/org/sempersupra/aar/golden/jni/NativePayloadStats.smali out/art/
+          java -jar "$RUNNER_TEMP/apktool.jar" b -f -o out/art/reassembled.apk out/decoded
+          sha256sum out/art/*.apk
+      - name: Enable KVM on disposable runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -w /dev/kvm
+      - name: Observe ART and JNI calls on clean emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 2
+          ram-size: 3072M
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -no-metrics
+          disable-animations: false
+          script: python3 -B tools/qualify_art_payload.py
+      - name: Preserve source-known trial
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: art-payload
+          path: out/art/
+          retention-days: 7
+          if-no-files-found: warn
