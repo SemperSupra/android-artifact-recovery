@@ -46,3 +46,8 @@ records even if their digests have been recomputed. It cannot prove who
 produced a matching record or that a container actually ran. Only the
 reader file is mounted for classification. Do not use this disclosed
 answer map or these published inputs to score an unseen case.
+
+Earlier launchers trimmed whitespace before comparing labels. They
+establish label equality only. The revised launcher checks the exact
+stdout bytes before decoding. Each accepted response is one ASCII label
+followed by exactly one LF. This leaves the frozen reader unchanged.

@@ -26,6 +26,14 @@ class ReaderTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 clean(bad)
 
+    def test_strict_reader_stdout(self):
+        for value in ("SIGN16", "ZERO16", "UNKNOWN"):
+            self.assertEqual(producer["label"]((value + "\n").encode()), value)
+        for invalid in (b"", b"UNKNOWN", b" SIGN16\n", b"ZERO16\r\n", b"UNKNOWN\n\n",
+                        b"ZERO16\nSIGN16\n", b"ZERO16 \n"):
+            with self.assertRaises(ValueError):
+                producer["label"](invalid)
+
     def test_scoring_controls(self):
         abi = "x86_64"
         labels = judge["LABELS"]
