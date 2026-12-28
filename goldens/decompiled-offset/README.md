@@ -22,3 +22,20 @@ byte-identical object. A different stride must differ and a missing
 observation must be unknown. Preserve any disagreement. Neither a
 successful pipeline nor supplied types qualify inferred semantics.
 The training protocol does not exercise Android ART, JNI or a device.
+
+## Follow-up training after observing both abstentions
+
+[The first run](https://github.com/SemperSupra/android-artifact-recovery/actions/runs/52290221971)
+returned UNKNOWN for both profiles on both architectures. Arm64 had a
+mixed declaration and a C unsigned literal suffix. x86-64 had a short
+declaration. Retain all four results unchanged.
+
+Add one separately labeled training profile, unsigned_literals. Start
+from the supplied 32-bit signature only. Accept one return expression
+in unsigned arithmetic with a parameter, 32-bit hexadecimal constants,
+addition, multiplication and bitwise AND. Drop only the U or u suffix
+on bounded hexadecimal literals before handing the expression to the
+unchanged parser. Reject shorter types, casts, signed constants, wider
+suffixes, unsupported operators and additional statements. A result here
+can only support this supplied-type training case. The profile was
+designed after reading the training output. It is not a blind test.
