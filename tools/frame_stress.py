@@ -25,7 +25,7 @@ grid = runpy.run_path(str(ROOT / "caller_grid.py"))
 classify = runpy.run_path(str(ROOT / "slot_flow.py"))["classify"]
 require, width, study = grid["require"], grid["width"], grid["study"]
 paths, pairs = grid["paths"], study["INPUTS"]
-source = ROOT.parent / "goldens/frame-stress/contrast.cpp"
+SOURCES = {"stress": "contrast.cpp", "independent": "independent.cpp"}
 digest = study["digest"]
 
 
@@ -87,7 +87,8 @@ def validate(r):
             require(obs[key] in ("UNKNOWN", expected), "attribution: " + p)
 
 
-def main(mode, abi):
+def main(mode, abi, variant="stress"):
+    source = ROOT.parent / "goldens/frame-stress" / SOURCES[variant]
     require(mode in ("freeze", "compare"), "mode")
     trials = {}
     frozen = json.loads(os.environ["FROZEN"]) if mode == "compare" else None
@@ -107,13 +108,20 @@ def main(mode, abi):
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print("report=" + json.dumps(trials, sort_keys=True), file=out)
         return
-    Path("stress.json").write_text(json.dumps(trials, sort_keys=True, indent=2) + "\n")
+    Path(variant + ".json").write_text(json.dumps(trials, sort_keys=True, indent=2) + "\n")
     for r in trials.values():
         validate(r)
+    if variant == "independent":
+        control = json.loads(Path("stress.json").read_bytes())
+        for level, record in trials.items():
+            first = control[level]
+            for field in ("abi", "compiler", "reader", "emulator", "helper", "rows", "optimization", "tls"):
+                require(record[field] == first[field], "paired control: " + field)
+            require(record["source"] != first["source"], "duplicate source")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         for reader in ("baseline", "flow"):
             hits = sum(obs[reader] != "UNKNOWN" for r in trials.values() for obs in r["observations"].values())
-            print(f"{abi} {reader} recognized {hits}/4, all six controls abstained.", file=out)
+            print(f"{variant} {abi} {reader} recognized {hits}/4, all six controls abstained.", file=out)
 
 
 if __name__ == "__main__":
