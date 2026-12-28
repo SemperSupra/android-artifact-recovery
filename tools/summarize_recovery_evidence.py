@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 from typing import Any
 
 
@@ -18,19 +19,38 @@ def sha256_file(path: pathlib.Path) -> str:
     return h.hexdigest()
 
 
-def load(path: str | None) -> tuple[pathlib.Path | None, dict[str, Any] | None]:
-    if not path:
+def load(path, schema):
+    if path is None:
         return None, None
-    p = pathlib.Path(path)
-    return p, json.loads(p.read_text(encoding="utf-8"))
+    data = pathlib.Path(path).read_bytes()
+    try:
+        doc = json.loads(data)
+    except ValueError as exc:
+        raise SystemExit(f"{path}: invalid JSON: {exc}") from exc
+    if not isinstance(doc, dict) or doc.get("schema") != schema:
+        raise SystemExit(f"{path}: expected {schema}")
+    # Reference exactly the bytes parsed, even if a producer updates the file.
+    return doc, {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "schema": schema}
 
 
-def evidence_ref(path: pathlib.Path, doc: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "path": str(path),
-        "sha256": sha256_file(path),
-        "schema": doc.get("schema"),
-    }
+def load_stage(path, schema, expected, statuses):
+    doc, ref = load(path, schema)
+    if doc is None:
+        return None, None
+    artifact = doc.get("artifact", {})
+    if not isinstance(artifact, dict):
+        raise SystemExit(f"{path}: invalid artifact metadata")
+    if "sha256" in artifact and artifact["sha256"] != expected:
+        raise SystemExit(f"{path}: artifact SHA mismatch: expected={expected} observed={artifact['sha256']}")
+    if "sha256" not in artifact:
+        # Keep the original receipt by digest, but do not import its claims or tools.
+        reason = "missing artifact.sha256 in producer evidence"
+        if doc.get("reason"):
+            reason += f" ({doc['reason']})"
+        return {"status": "UNKNOWN", "reason": reason}, ref
+    if doc.get("status") not in statuses:
+        raise SystemExit(f"{path}: unsupported producer status")
+    return doc, ref
 
 
 def claim(
@@ -56,6 +76,7 @@ def claim(
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--artifact-sha256", required=True)
+    ap.add_argument("--artifact", help="verify the requested digest against these input bytes")
     ap.add_argument("--static")
     ap.add_argument("--rebuild")
     ap.add_argument("--behavior")
@@ -63,10 +84,24 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    static_path, static = load(args.static)
-    rebuild_path, rebuild = load(args.rebuild)
-    behavior_path, behavior = load(args.behavior)
-    environment_path, environment = load(args.environment)
+    if not re.fullmatch(r"[0-9a-f]{64}", args.artifact_sha256):
+        ap.error("--artifact-sha256 requires 64 lowercase hexadecimal digits")
+    if args.artifact and sha256_file(pathlib.Path(args.artifact)) != args.artifact_sha256:
+        ap.error("input artifact SHA mismatch")
+
+    static, static_ref = load_stage(
+        args.static, "aar-static-recovery/v0", args.artifact_sha256,
+        ("PASS", "PARTIAL", "FAIL", "UNKNOWN"),
+    )
+    rebuild, rebuild_ref = load_stage(
+        args.rebuild, "aar-rebuild-feasibility/v0", args.artifact_sha256,
+        ("REBUILDABLE-AS-EXPORTED", "NOT-REBUILDABLE-AS-EXPORTED", "UNKNOWN"),
+    )
+    behavior, behavior_ref = load_stage(
+        args.behavior, "aar-behavior-comparison/v0", args.artifact_sha256,
+        ("BEHAVIOR-MATCH", "BEHAVIOR-MISMATCH", "UNKNOWN"),
+    )
+    environment, environment_ref = load(args.environment, "aar-environment-spelunk/v0")
 
     claims: list[dict[str, Any]] = []
     unknowns: list[dict[str, str]] = []
@@ -76,24 +111,21 @@ def main() -> int:
         claim(
             "artifact.identity",
             "fact",
-            "VERIFIED",
-            "high",
+            "VERIFIED" if args.artifact else "DECLARED",
+            "high" if args.artifact else "unknown",
             "exact-artifact-bytes",
             [],
-            f"Artifact identity is pinned by SHA-256 {args.artifact_sha256}.",
+            f"Artifact SHA-256 {args.artifact_sha256} "
+            + ("verified against input bytes." if args.artifact else "supplied by caller only."),
         )
     )
+    if not args.artifact:
+        unknowns.append({"id": "artifact.identity", "reason": "input bytes not supplied for verification"})
 
     if static is None:
         unknowns.append({"id": "static-recovery", "reason": "no static recovery evidence supplied"})
     else:
-        ref = evidence_ref(static_path, static)
-        observed_sha = static.get("artifact", {}).get("sha256")
-        if observed_sha and observed_sha != args.artifact_sha256:
-            raise SystemExit(
-                f"static recovery artifact SHA mismatch: expected={args.artifact_sha256} observed={observed_sha}"
-            )
-
+        ref = static_ref
         status = str(static.get("status", "UNKNOWN"))
         claims.append(
             claim(
@@ -106,6 +138,8 @@ def main() -> int:
                 "Static producer status measures whether declared derived representations were emitted; it does not establish semantic correctness.",
             )
         )
+        if status == "UNKNOWN":
+            unknowns.append({"id": "static-recovery", "reason": static.get("reason") or "unknown static status"})
         if status == "PARTIAL":
             unknowns.append({
                 "id": "static-completeness",
@@ -134,7 +168,7 @@ def main() -> int:
     if rebuild is None:
         unknowns.append({"id": "rebuildability", "reason": "no rebuild feasibility evidence supplied"})
     else:
-        ref = evidence_ref(rebuild_path, rebuild)
+        ref = rebuild_ref
         state = str(rebuild.get("status", "UNKNOWN"))
         measured = state in {"REBUILDABLE-AS-EXPORTED", "NOT-REBUILDABLE-AS-EXPORTED"}
         claims.append(
@@ -149,7 +183,7 @@ def main() -> int:
             )
         )
         if not measured:
-            unknowns.append({"id": "rebuildability", "reason": "rebuild evidence did not contain a terminal recognized verdict"})
+            unknowns.append({"id": "rebuildability", "reason": rebuild.get("reason") or "unknown rebuild status"})
         command = rebuild.get("command")
         if isinstance(command, list) and command:
             requirements.append({
@@ -162,7 +196,7 @@ def main() -> int:
     if behavior is None:
         unknowns.append({"id": "behavioral-equivalence", "reason": "no behavior comparison evidence supplied"})
     else:
-        ref = evidence_ref(behavior_path, behavior)
+        ref = behavior_ref
         state = str(behavior.get("status", "UNKNOWN"))
         confidence = "high" if state in {"BEHAVIOR-MATCH", "BEHAVIOR-MISMATCH"} else "unknown"
         claims.append(
@@ -185,7 +219,7 @@ def main() -> int:
     if environment is None:
         unknowns.append({"id": "execution-environment", "reason": "no environment spelunk evidence supplied"})
     else:
-        ref = evidence_ref(environment_path, environment)
+        ref = environment_ref
         summary = environment.get("summary", {})
         claims.append(
             claim(

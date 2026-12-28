@@ -1,3 +1,4 @@
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -23,8 +24,10 @@ class BehaviorComparisonTests(unittest.TestCase):
             out = td / "out.json"
             original.write_text(OBS)
             candidate.write_text(OBS)
+            artifact = pathlib.Path(td) / "original.apk"
+            artifact.write_bytes(b"fixture")
             cp = subprocess.run([
-                sys.executable, str(SCRIPT),
+                sys.executable, str(SCRIPT), "--artifact", str(artifact),
                 "--original", str(original),
                 "--candidate", str(candidate),
                 "--candidate-state", "executed",
@@ -32,6 +35,7 @@ class BehaviorComparisonTests(unittest.TestCase):
             ], text=True, capture_output=True)
             self.assertEqual(cp.returncode, 0, cp.stderr)
             doc = json.loads(out.read_text())
+            self.assertEqual(doc["artifact"]["sha256"], hashlib.sha256(b"fixture").hexdigest())
             self.assertEqual(doc["status"], "BEHAVIOR-MATCH")
             self.assertTrue(all(x["equal"] for x in doc["comparison"].values()))
 

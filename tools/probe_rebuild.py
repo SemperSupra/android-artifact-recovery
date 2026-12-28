@@ -25,6 +25,7 @@ def sha256_file(path: pathlib.Path) -> str:
 
 def main() -> int:
     p = argparse.ArgumentParser()
+    p.add_argument("--artifact", type=pathlib.Path, help="original artifact used for this export")
     p.add_argument("--project", required=True)
     p.add_argument("--output", required=True)
     p.add_argument("--timeout", type=int, default=900)
@@ -41,6 +42,7 @@ def main() -> int:
     if not command:
         raise SystemExit("no rebuild command supplied")
 
+    digest = sha256_file(args.artifact) if args.artifact else None
     started = time.monotonic()
     timed_out = False
     try:
@@ -93,6 +95,8 @@ def main() -> int:
         "repair_applied": False,
     }
 
+    if digest:
+        report["artifact"] = {"sha256": digest}
     out = pathlib.Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
