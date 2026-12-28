@@ -79,6 +79,9 @@ jobs:
           trial = json.loads(Path("out/managed/replay.json").read_text())
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
               print(f"### {trial['case']} - {trial['inputs']} inputs", file=out)
+              print(f"Raw recovery: **{trial['verdict']}**", file=out)
+              if trial["case"] == "Peak":
+                  print("Known raw mismatch. Only the separate source-informed candidate matches.", file=out)
               print("| Execution | Verdict |", file=out)
               print("|---|---|", file=out)
               for label, verdict in trial["observations"].items():
@@ -99,6 +102,7 @@ jobs:
             out/managed/receipt.json
             out/managed/replay.json
             out/managed/*.jar
+            out/managed/overlay/*.java
             out/managed/decoded/sources/golden/*.java
           retention-days: 7
           if-no-files-found: warn

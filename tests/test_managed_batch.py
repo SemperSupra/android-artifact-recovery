@@ -70,3 +70,14 @@ class ManagedCases(unittest.TestCase):
             self.assertEqual(warm, rows[3:])
             self.assertEqual(cold[0], [1, 1])
             self.assertNotEqual(warm[0], cold[0])
+
+    def test_peak_is_a_negative_fixture(self):
+        self.assertEqual(batch.recovery_verdict("Peak"), "DIFFERENT")
+        self.assertEqual(batch.recovery_verdict("Ledger"), "PASS")
+        raw = b"if (i > this.state) {\n            }"
+        candidate = batch.peak_candidate(raw)
+        self.assertIn(b"this.state = i;", candidate)
+        self.assertNotEqual(candidate, raw)
+        for changed in (candidate, raw + raw, b""):
+            with self.assertRaises(ValueError):
+                batch.peak_candidate(changed)

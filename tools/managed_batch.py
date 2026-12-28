@@ -128,6 +128,18 @@ def expected_rows(case, inputs, mutant=False):
     return rows
 
 
+def recovery_verdict(case):
+    # A reproduced negative fixture. Never report raw Peak recovery as a pass.
+    return "DIFFERENT" if case == "Peak" else "PASS"
+
+
+def peak_candidate(raw):
+    # Fixture-specific, source-informed hypothesis. Never edit the raw artifact.
+    marker = b"if (i > this.state) {\n            }"
+    require(raw.count(marker) == 1, "Peak branch changed")
+    return raw.replace(marker, b"if (i > this.state) {\n                this.state = i;\n            }")
+
+
 def comparison_rows(rows, label):
     return rows[RESET_AT:] if label.endswith("-reset") else rows
 
@@ -186,6 +198,15 @@ def check(report):
         labels.add("mutant")
         expected.update({"host-mutant": "DIFFERENT", "art-mutant": "DIFFERENT"})
         require(report["dex"]["original"] != report["dex"]["mutant"], "inactive mutation")
+    if name == "Peak":
+        labels.add("candidate")
+        require(report["dex"]["recovered"] ==
+                "610a07ac65c084924a5b715c2c60ca17cbdf86bbf64d16493825425e8577e76f",
+                "review changed raw Peak DEX")
+        for vm in ("host", "art"):
+            expected[f"{vm}-recovered"] = "DIFFERENT"
+            expected[f"{vm}-candidate"] = "MATCH"
+            expected[f"{vm}-candidate-reset"] = "DIFFERENT"
     require(set(report["runs"]) == set(expected), "incomplete trial")
     for label, verdict in expected.items():
         rec = report["runs"][label]
@@ -199,6 +220,8 @@ def check(report):
         require(rec["inputs"] == sequence, label + " input drift")
         require(rec["verdict"] == classify(rec, comparison_rows(rows, label)) == verdict, label + " verdict")
         actual = expected_rows(name, sequence, mutant=label.endswith("-mutant"))
+        if name == "Peak" and ("-recovered" in label or label in ("art-contrast", "art-missing")):
+            actual = [[x, 0] for x in sequence]
         require(classify(rec, actual) == "MATCH",
                 label + " unexpected observations")
     require(report["device_files"] == report["containers"], "device identity mismatch")
@@ -222,7 +245,7 @@ def build(report):
         # Never put the original, probe or another implementation on the compiler path.
         sources = [source]
         if cls in STATEFUL:
-            directory = source.parent if label == "recovered" else GOLDENS
+            directory = source.parent if label in ("recovered", "candidate") else GOLDENS
             sources.append(directory / (cls + "Memory.java"))
         command("javac", "--release", "8", "-g:none", "-proc:none", "-classpath", classes,
                 "-d", classes, *sources)
@@ -251,6 +274,15 @@ def build(report):
         require(report["raw_helper"] == sha(source.parent / helper), "recovered helper changed")
     require(report["raw_java"] == sha(source), "recovered source changed")
     implementations = ["original", "recovered"]
+    if case == "Peak":
+        overlay = OUT / "overlay"
+        overlay.mkdir()
+        (overlay / source.name).write_bytes(source.read_bytes())
+        patched = overlay / helper
+        patched.write_bytes(peak_candidate((source.parent / helper).read_bytes()))
+        report["candidate_helper"] = sha(patched)
+        compile_one("candidate", overlay / source.name, case)
+        implementations.append("candidate")
     if case in MUTATIONS:
         before, after = MUTATIONS[case]
         text = (GOLDENS / (case + ".java")).read_text()
@@ -297,19 +329,21 @@ def android(report):
     trials = {"original": inputs, "recovered": inputs, "contrast": inputs[::-1], "missing": inputs[:-1]}
     if report["case"] in MUTATIONS:
         trials["mutant"] = inputs
+    if report["case"] == "Peak":
+        trials["candidate"] = inputs
     for label, sequence in trials.items():
-        impl = label if label in ("original", "mutant") else "recovered"
+        impl = label if label in ("original", "mutant", "candidate") else "recovered"
         path = f"{remote}/driver.jar:{remote}/{impl}.jar"
         cmd = [*adb, "shell", "env", "CLASSPATH=" + path, "app_process", "/system/bin"]
         observe(report, "art-" + label, cmd, sequence)
-        if report["case"] in STATEFUL and label in ("original", "recovered"):
+        if report["case"] in STATEFUL and label in ("original", "recovered", "candidate"):
             observe(report, f"art-{label}-reset", cmd, inputs[RESET_AT:])
 
 
 def replay(path, case, revision):
     report = json.loads((path / "receipt.json").read_bytes())
     require(report["case"] == case and report["revision"] == revision, "case or revision drift")
-    require(report["verdict"] == "PASS", "trial incomplete")
+    require(report["verdict"] == recovery_verdict(case), "trial incomplete")
     check(report)
     for label in report["containers"]:
         target = path / (label + ".jar")
@@ -322,7 +356,14 @@ def replay(path, case, revision):
     require(sha(source) == report["raw_java"], "raw source drift")
     if case in STATEFUL:
         require(sha(source.parent / (case + "Memory.java")) == report["raw_helper"], "raw helper drift")
-    return {"case": case, "run": report["run"], "revision": revision, "verdict": "PASS",
+    if case == "Peak":
+        overlay = path / "overlay"
+        require(sha(overlay / source.name) == report["raw_java"], "candidate entry drift")
+        patched = overlay / "PeakMemory.java"
+        raw = (source.parent / patched.name).read_bytes()
+        require(patched.read_bytes() == peak_candidate(raw) and sha(patched) == report["candidate_helper"],
+                "candidate source drift")
+    return {"case": case, "run": report["run"], "revision": revision, "verdict": report["verdict"],
             "inputs": len(report["expected"]), "dex_changed": report["dex"]["original"] != report["dex"]["recovered"],
             "observations": {k: v["verdict"] for k, v in report["runs"].items()}}
 
@@ -349,7 +390,7 @@ def main():
         build(report)
         android(report)
         check(report)
-        report["verdict"] = "PASS"
+        report["verdict"] = recovery_verdict(case)
     finally:
         (OUT / "receipt.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
         print(case, report["verdict"])

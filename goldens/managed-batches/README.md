@@ -54,6 +54,21 @@ and match the exact reversed observations. This tests ordering. The missing
 control must report UNKNOWN and preserve the first 15 or 23 rows.
 A failed process cannot pass as a missing observation.
 
+## Peak is a negative recovery fixture
+
+In two runs with JADX 1.5.6 the raw PeakMemory helper compiled but left
+the greater-than branch empty. The first input 5 produced 0 on both
+runtimes. Every subsequent raw result was also zero. The job reports
+**DIFFERENT** for raw recovery and checks the exact faulty DEX digest
+and output sequence. A successful job means the experiment reproduced
+this discrepancy. Any change, including a future fix, requires review.
+
+A separate, source-informed candidate inserts the missing assignment
+in a copy. Both raw files remain intact. The candidate must match every
+normal and fresh-process output. Only the original and candidate show
+the expected Peak state transition. The raw reset verdict compares
+against the original warm history and cannot establish raw state retention.
+
 ## Recheck one batch
 
 Unpack the managed-CASE artifact into an empty directory. From a matching
@@ -62,7 +77,7 @@ merge commit for a pull request. For example, for Month run
 
     python3 -I -B tools/managed_batch.py Month --replay ./managed-Month --revision "$CHECKOUT_SHA"
 
-The reader prints JSON and exits zero only after checking source and driver
+The reader prints JSON and exits zero only after checking the case-specific verdict, source and driver
 identities, both host and ART observations, device hashes, JAR and DEX bytes,
 the untouched Java file and control outcomes. It never executes a downloaded
 file. Preserve the artifact digest, URL, revision and receipt for handoff.
