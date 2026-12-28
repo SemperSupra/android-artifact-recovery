@@ -1,0 +1,25 @@
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import managed_batch as batch
+
+
+class ManagedCases(unittest.TestCase):
+    def test_reference_boundaries(self):
+        for case, values in {
+            "Fare": [0, -1, 0, 0, 125, 125, 250, 375, 500, 500, 575, 1775, 1800, 1800, -1, 650],
+            "Month": [29, 28, 29, 28, 31, -1, -1, 30, 31, 31, -1, -1, 28, 29, 30, 31],
+            "Streak": [1, -1, 1, 2, 2, 1, 1, 3, 3, 3, 9, 2, 4, 1, 1, 10],
+        }.items():
+            self.assertEqual([batch.reference(case, x) for x in batch.CASES[case]], values)
+
+    def test_comparison(self):
+        result = {"exit": 0, "stdout": "ROW 0 3\nROW 1 4\n"}
+        expected = [[0, 3], [1, 4]]
+        self.assertEqual(batch.classify(result, expected), "MATCH")
+        self.assertEqual(batch.classify(result, [[0, 3], [1, 7]]), "DIFFERENT")
+        for record in (dict(result, exit=1), dict(result, stdout="ROW 0 3"),
+                       dict(result, stdout="ROW 0 3\nROW 1 ?")):
+            self.assertEqual(batch.classify(record, expected), "UNKNOWN")
