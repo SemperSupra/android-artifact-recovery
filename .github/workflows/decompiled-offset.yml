@@ -1,0 +1,107 @@
+name: U1 actual decompiler observations
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/decompiled-offset.yml
+      - goldens/decompiled-offset/**
+      - tools/offset/**
+      - tests/test_offset.py
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/decompiled-offset.yml
+      - goldens/decompiled-offset/**
+      - tools/offset/**
+permissions:
+  contents: read
+jobs:
+  arm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    outputs:
+      raw: ${{ steps.project.outputs.raw }}
+      object: ${{ steps.project.outputs.object }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - id: project
+        run: bash tools/offset/project.sh arm64-v8a
+  x86:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    outputs:
+      raw: ${{ steps.project.outputs.raw }}
+      object: ${{ steps.project.outputs.object }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - id: project
+        run: bash tools/offset/project.sh x86_64
+  freeze:
+    needs: [arm, x86]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      arm: ${{ steps.freeze.outputs.arm }}
+      x86: ${{ steps.freeze.outputs.x86 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          sparse-checkout: /tools/offset/freeze.py
+          sparse-checkout-cone-mode: false
+      - id: freeze
+        env:
+          ARM: ${{ needs.arm.outputs.raw }}
+          X86: ${{ needs.x86.outputs.raw }}
+        run: |
+          set -euo pipefail
+          test ! -e tools/unsigned_training.py
+          test ! -e goldens/decompiled-offset/helper.cpp
+          test ! -e tools/offset/trial.py
+          cp tools/offset/freeze.py "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/SemperSupra/android-artifact-recovery/97a6a38d5097db2f412a4c3f5ee99f0a9c7c780b/tools/recover_ndk_jni_semantics_v0.py -o parser.py
+          python3 -I -B freeze.py >> "$GITHUB_OUTPUT"
+  compare:
+    needs: [arm, x86, freeze]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {abi: arm64-v8a, key: arm}
+          - {abi: x86_64, key: x86}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tests -p test_offset.py
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973"
+      - run: python3 -I -B tools/offset/trial.py compare "${{ matrix.abi }}"
+        env:
+          OBJECT: ${{ needs[matrix.key].outputs.object }}
+          RAW: ${{ needs[matrix.key].outputs.raw }}
+          FROZEN: ${{ needs.freeze.outputs[matrix.key] }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: offset-${{ matrix.abi }}
+          path: offset.json
+          retention-days: 7
+          if-no-files-found: error
