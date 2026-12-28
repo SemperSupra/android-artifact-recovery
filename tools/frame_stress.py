@@ -53,7 +53,8 @@ def conditional(abi, lines):
 
 
 def measure(abi, block):
-    lines = grid["normalized"](block)
+    # The frozen O0 reader compares list slices with list templates.
+    lines = list(grid["normalized"](block))
     refs = [s for s in lines if s.startswith("R_") and s.split()[-1] in ("record_offset", "record_offset-0x4")]
     require(len(refs) == 1, "expected one helper reference")
     removed = [s for s in lines if not s.startswith("R_")]

@@ -25,6 +25,16 @@ class FrameStress(unittest.TestCase):
                                             "b x", "bl target", "csel w0, w1, w2, eq"]), 3)
         self.assertEqual(count("x86_64", ["je x", "jne y", "jmp z", "cmovel %eax, %ecx"]), 2)
 
+    def test_normalization_preserves_legacy_list_semantics(self):
+        block = ["sub sp, sp, #0x20", "stp x29, x30, [sp, #0x10]", "add x29, sp, #0x10",
+                 "bl 0xc <path_a+0xc>", "R_AARCH64_CALL26 record_offset",
+                 "sturh w0, [x29, #-0x4]", "ldursh w0, [x29, #-0x4]",
+                 "ldp x29, x30, [sp, #0x10]", "add sp, sp, #0x20", "ret"]
+        observed = stress["measure"]("arm64-v8a", block)
+        self.assertEqual(observed["baseline"], "SIGN16")
+        self.assertEqual(observed["flow"], "SIGN16")
+        self.assertEqual(observed["removed"], ["UNKNOWN", "UNKNOWN"])
+
     def test_disposition(self):
         observations = {p: dict(flow="UNKNOWN", baseline="UNKNOWN", removed=["UNKNOWN"] * 2,
                                 branches=int(p == "path_d")) for p in stress["paths"]}
