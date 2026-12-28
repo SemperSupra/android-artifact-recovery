@@ -24,9 +24,9 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 9
       matrix:
-        case: [Month, Streak, Fare, Clock, Bins, Clamp]
+        case: [Month, Streak, Fare, Clock, Bins, Clamp, Ticket, Turns, Ratio]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

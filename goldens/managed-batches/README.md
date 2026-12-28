@@ -1,8 +1,8 @@
 # Independent Java recovery trials
 
-Use **Independent Java recovery batches** for six source-known checks.
+Use **Independent Java recovery batches** for nine source-known checks.
 Each Linux runner gets one case, one API 35 x86-64 emulator and its own
-evidence artifact. Up to six jobs run concurrently. A failed or delayed
+evidence artifact. Up to nine jobs run concurrently. A failed or delayed
 case leaves the others running. No job consumes another case's outputs.
 
 | Case | Observable | Boundary inputs |
@@ -13,6 +13,9 @@ case leaves the others running. No job consumes another case's outputs.
 | Clock | Minute of day | Negative times and multiples of 1440 |
 | Bins | Number of 24-unit bins | Exact fills, empty and invalid quantities |
 | Clamp | Saturation to a signed byte | Both limits and 32-bit extremes |
+| Ticket | Zone tariff and cap | Free period, grouped switch cases, invalid zones |
+| Turns | Decimal direction changes | Plateaus, alternating digits, monotone input |
+| Ratio | Integer division and typed catches | Negative argument, zero divisor, truncation |
 
 Each job compiles Java 8 bytecode and D8 release DEX, gives JADX only the
 original DEX, then compiles the untouched recovered Java on an isolated
@@ -21,14 +24,16 @@ the host JVM and Android ART. The driver receives inputs only. The runner
 checks ordered input and output pairs against an independent Python calculation.
 Month, Streak and Fare retain 16 fixed inputs each.
 
-Clock, Bins and Clamp each combine eight boundaries with 16 distinct
+The other six cases each combine eight boundaries with 16 distinct
 held-out inputs sampled from -2000 through 2000 after compilation. The
 receipt seed reproduces those inputs. Only the sampled values are held
 out during compilation. The algorithms and boundary examples are public.
 
-Each new case also compiles a separate incorrect implementation. Clock
+Each sampled case also compiles a separate incorrect implementation. Clock
 wraps zero to 1440, Bins adds a bin for positive exact fills and Clamp
-saturates high values to 126. With identical inputs on both runtimes, the
+saturates high values to 126. Ticket overcharges zone one, Turns counts
+each reversal twice and Ratio changes only the zero-divisor catch result.
+With identical inputs on both runtimes, the
 mutant must exit successfully, differ from the original and match the
 predicted faulty rows exactly. Missing rows and crashes cannot pass as
 successful fault detection.

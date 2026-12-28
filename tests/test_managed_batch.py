@@ -41,3 +41,14 @@ class ManagedCases(unittest.TestCase):
             changed = [x for x in inputs[:8] if batch.faulty(case, x) != batch.reference(case, x)]
             self.assertEqual(changed, {"Clock": [-1440, 0, 1440], "Bins": [24],
                                        "Clamp": [128, 2147483647]}[case])
+
+    def test_multi_method_boundaries(self):
+        for case, (normal, faulty) in {
+            "Ticket": ([-1, 0, 30, 45, 90, 300, 300, -1], [-1, 0, 35, 45, 90, 300, 300, -1]),
+            "Turns": ([-1, 0, 0, 1, 1, 0, 4, 7], [-1, 0, 0, 2, 2, 0, 8, 14]),
+            "Ratio": ([-1, -1, -2, 1200, 171, 1, 0, 0], [-1, -1, -3, 1200, 171, 1, 0, 0]),
+        }.items():
+            inputs = batch.trial_inputs(case, "a" * 32)
+            self.assertEqual(len(set(inputs)), 24)
+            self.assertEqual([batch.reference(case, x) for x in inputs[:8]], normal)
+            self.assertEqual([batch.faulty(case, x) for x in inputs[:8]], faulty)
