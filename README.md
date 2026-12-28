@@ -13,4 +13,16 @@ It is **not** the authoritative project workset, a mirror of arbitrary APKs, a p
 - Eligible large immutable artifacts may use `SemperSupra/model-artifact-foundry`; restricted or redistribution-uncertain bytes must remain outside this public repository.
 - Git stores code, schemas, small evidence, manifests, and public-safe golden sources—not downloaded APK corpora or large derived binaries.
 
-> Bootstrap note: this initial commit exists only to initialize the empty repository. Substantive contracts and implementation should arrive through reviewed branches and pull requests.
+## Start with a known input
+
+1. Run the offline [evidence checks](docs/recovery/evidence-summary.md).
+2. Choose the [Kotlin end-to-end example](docs/recovery/kotlin-golden-e2e.md)
+   for managed code or the [native observation example](goldens/jni-native/README.md)
+   for host and emulated Linux observations.
+3. For an authorized archive, start with [artifact characterization](docs/recovery/artifact-characterization.md).
+   Review skipped inputs and limits before selecting a recovery step.
+
+Use the JSON output for automation. Read each claim with its scope and
+unknowns. Preserve exact inputs and report digests for a handoff. Agents
+should read [AGENTS.md](AGENTS.md) and [CURRENT_TASK.md](CURRENT_TASK.md)
+before acting. A successful build alone cannot establish recovered behavior.
