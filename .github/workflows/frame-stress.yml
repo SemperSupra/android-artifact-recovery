@@ -7,6 +7,8 @@ on:
       - goldens/frame-stress/**
       - tools/frame_stress.py
       - tools/frame_bounds.py
+      - tools/index_flow.py
+      - tests/test_frame_index.py
       - tests/test_frame_bounds.py
       - tests/test_frame_stress.py
 permissions:

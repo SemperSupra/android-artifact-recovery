@@ -23,6 +23,7 @@ for name, pin in PINS.items():
 
 grid = runpy.run_path(str(ROOT / "caller_grid.py"))
 classify = runpy.run_path(str(ROOT / "slot_flow.py"))["classify"]
+indexed = runpy.run_path(str(ROOT / "index_flow.py"))["classify"]
 bounds = runpy.run_path(str(ROOT / "frame_bounds.py"))["classify"]
 require, width, study = grid["require"], grid["width"], grid["study"]
 paths, pairs = grid["paths"], study["INPUTS"]
@@ -59,7 +60,8 @@ def measure(abi, block):
     refs = [s for s in lines if s.startswith("R_") and s.split()[-1] in ("record_offset", "record_offset-0x4")]
     require(len(refs) == 1, "expected one helper reference")
     removed = [s for s in lines if not s.startswith("R_")]
-    return dict(bounds=bounds(abi, lines), bounds_removed=bounds(abi, removed),
+    return dict(indexed=indexed(abi, lines), indexed_removed=indexed(abi, removed),
+                bounds=bounds(abi, lines), bounds_removed=bounds(abi, removed),
                 flow=classify(abi, lines), baseline=grid["pair"](abi, lines),
                 removed=[classify(abi, removed), grid["pair"](abi, removed)],
                 branches=conditional(abi, lines))
@@ -86,8 +88,9 @@ def validate(r):
         obs = observations[p]
         expected = {"path_a": "SIGN16", "path_b": "ZERO16"}.get(p, "UNKNOWN")
         require(obs["removed"] == ["UNKNOWN", "UNKNOWN"], "missing references")
+        require(obs["indexed_removed"] == "UNKNOWN", "indexed reference")
         require(obs["bounds_removed"] == "UNKNOWN", "frame reference")
-        for key in ("flow", "baseline", "bounds"):
+        for key in ("flow", "baseline", "bounds", "indexed"):
             require(obs[key] in ("UNKNOWN", expected), "attribution: " + p)
 
 
@@ -123,7 +126,7 @@ def main(mode, abi, variant="stress"):
                 require(record[field] == first[field], "paired control: " + field)
             require(record["source"] != first["source"], "duplicate source")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-        for reader in ("baseline", "flow", "bounds"):
+        for reader in ("baseline", "flow", "bounds", "indexed"):
             hits = sum(obs[reader] != "UNKNOWN" for r in trials.values() for obs in r["observations"].values())
             print(f"{variant} {abi} {reader} recognized {hits}/4, all six controls abstained.", file=out)
 
