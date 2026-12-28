@@ -64,3 +64,11 @@ job and its checkout SHA. For the API 26 trial, for example,
 Use --arm-api 27 for the other job. Omitting the flag requires the
 existing API 35 x86-64 profile. Results apply only to the observed image,
 fixture and inputs. These trials cannot establish physical device behavior.
+
+A successful support probe can also record a negative capability result.
+Emulator 37.3.10.0 found both requested system images and explicitly
+rejected the Arm64 CPU before boot. Only that diagnostic together with
+the selected image path and a nonzero emulator exit produces
+`unsupported.txt`. This outcome means ART is UNKNOWN. Never treat job
+success as an ART match. Require a validated receipt and replay for that
+claim. Other launch errors and boot timeouts fail the job.

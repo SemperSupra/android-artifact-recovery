@@ -1,4 +1,4 @@
-name: Software Arm64 Android guest qualification
+name: Probe software Arm64 Android guest support
 on:
   workflow_dispatch:
   pull_request:
@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   guest:
-    name: Software Arm64 API ${{ matrix.api }}
+    name: Probe software Arm64 API ${{ matrix.api }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     strategy:
@@ -87,6 +87,17 @@ jobs:
           deadline=$((SECONDS + 540))
           while (( SECONDS < deadline )); do
             if ! kill -0 "$pid" 2>/dev/null; then
+              rc=0
+              wait "$pid" || rc=$?
+              reason="QEMU2 emulator does not support arm64 CPU architecture"
+              if (( rc != 0 )) && grep -Eq "^FATAL +[|] $reason$" "$RUNNER_TEMP/guest.log" &&
+                  grep -Fq "Found systemPath $ANDROID_HOME/system-images/android-$API/default/arm64-v8a/" "$RUNNER_TEMP/guest.log"; then
+                echo "::warning::$reason. ART remains UNKNOWN."
+                echo "API $API Arm64 unsupported by this emulator. No ART observation." >> "$GITHUB_STEP_SUMMARY"
+                printf '%s\n' "$reason" > out/art/unsupported.txt
+                echo "ART=UNKNOWN" >> out/art/unsupported.txt
+                exit 0
+              fi
               echo "::error::Guest exited before boot"
               tail -40 "$RUNNER_TEMP/guest.log"
               exit 1
