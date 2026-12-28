@@ -52,3 +52,32 @@ class ManagedCases(unittest.TestCase):
             self.assertEqual(len(set(inputs)), 24)
             self.assertEqual([batch.reference(case, x) for x in inputs[:8]], normal)
             self.assertEqual([batch.faulty(case, x) for x in inputs[:8]], faulty)
+
+    def test_state_and_reset(self):
+        for case, values in {
+            "Ledger": [5, 9, 11, 12, 9, 9, 20, 0],
+            "Peak": [5, 5, 5, 5, 5, 0, 25, 25],
+            "Series": [1, 2, 3, 4, 0, 0, 1, 0],
+        }.items():
+            inputs = batch.CASES[case]
+            rows = batch.expected_rows(case, inputs)
+            self.assertEqual([y for _, y in rows], values)
+            mutant = batch.expected_rows(case, inputs, mutant=True)
+            self.assertNotEqual(mutant, rows)
+            self.assertEqual(mutant, [batch.expected_rows(case, [x])[0] for x in inputs])
+            warm = batch.comparison_rows(rows, "art-recovered-reset")
+            cold = batch.expected_rows(case, inputs[3:])
+            self.assertEqual(warm, rows[3:])
+            self.assertEqual(cold[0], [1, 1])
+            self.assertNotEqual(warm[0], cold[0])
+
+    def test_peak_is_a_negative_fixture(self):
+        self.assertEqual(batch.recovery_verdict("Peak"), "DIFFERENT")
+        self.assertEqual(batch.recovery_verdict("Ledger"), "PASS")
+        raw = b"if (i > this.state) {\n            }"
+        candidate = batch.peak_candidate(raw)
+        self.assertIn(b"this.state = i;", candidate)
+        self.assertNotEqual(candidate, raw)
+        for changed in (candidate, raw + raw, b""):
+            with self.assertRaises(ValueError):
+                batch.peak_candidate(changed)
