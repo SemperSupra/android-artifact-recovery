@@ -51,7 +51,30 @@ def validate(record):
         require(o0["same_slot"](record["abi"], record["blocks"]["path_e"]), "overwrite")
 
 
-def main(mode, abi):
+def alternate(record, build, opt):
+    flags, _, _, _, obj = build
+    ndk = Path(os.environ["ANDROID_HOME"]) / "ndk/26.3.11579264"
+    require("Pkg.Revision = 26.3.11579264" in (ndk / "source.properties").read_text().splitlines(),
+            "alternate NDK")
+    cc = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+    subprocess.run([cc, *flags[1:-1], opt, "-fno-lto", "-c", src / "contrast.cpp", "-o", obj],
+                   check=True, timeout=60)
+    reader = flags[0].with_name("llvm-objdump")
+    text = subprocess.check_output([reader, "-dr", "--no-show-raw-insn", obj], text=True, timeout=20)
+    blocks = width["split"](text, paths)
+    record.update(compiler=o0["digest"](cc), callers=o0["digest"](obj), blocks=blocks,
+                  uses={k: width["classify"](record["abi"], v) for k, v in blocks.items()})
+
+
+def compare_compilers(left, right):
+    require(left["compiler"] != right["compiler"], "same caller compiler")
+    for field in ("abi", "optimization", "helper", "reader", "emulator", "rows", "tls"):
+        require(left[field] == right[field], "compiler control: " + field)
+    return sum(left["blocks"][p] != right["blocks"][p] for p in paths)
+
+
+def main(mode, abi, variant="grid"):
+    require(variant in ("grid", "alternate"), "variant")
     require(mode in ("freeze", "compare"), "mode")
     frozen = json.loads(os.environ["FROZEN"]) if mode == "compare" else None
     trials = {}
@@ -60,6 +83,8 @@ def main(mode, abi):
             root = Path(work)
             r, *build = width["build"](abi, root, source=src / "contrast.cpp", paths=paths, optimization=opt)
             require(r["helper"] == study["HELPERS"][abi], "helper drift")
+            if variant == "alternate":
+                alternate(r, build, opt)
             blocks = r["blocks"]
             r.update(optimization=opt, o0={k: o0["classify"](abi, v) for k, v in blocks.items()},
                      removed={k: pair(abi, [s for s in v if not s.startswith("R_")]) for k, v in blocks.items()})
@@ -72,12 +97,16 @@ def main(mode, abi):
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print("report=" + json.dumps(trials, sort_keys=True), file=out)
         return
-    Path("grid.json").write_text(json.dumps(trials, sort_keys=True, indent=2) + "\n")
+    Path(variant + ".json").write_text(json.dumps(trials, sort_keys=True, indent=2) + "\n")
     for r in trials.values():
         validate(r)
+    if variant == "alternate":
+        control = json.loads(Path("grid.json").read_bytes())
+        changed = sum(compare_compilers(control[k], v) for k, v in trials.items())
+        print(abi, changed, "of 20 listings changed")
     count = sum(combine(r["uses"][k], r["o0"][k]) != "UNKNOWN" for r in trials.values() for k in paths)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-        print(f"{abi} recognized {count}/8 extensions across {len({r['callers'] for r in trials.values()})} "
+        print(f"{variant} {abi} recognized {count}/8 extensions across {len({r['callers'] for r in trials.values()})} "
               "distinct caller objects. All 12 controls abstained.", file=out)
 
 
