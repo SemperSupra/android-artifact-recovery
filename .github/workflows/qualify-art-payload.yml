@@ -29,6 +29,21 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Enable KVM on disposable runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          for attempt in {1..15}; do
+            if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+              echo "KVM available after check $attempt"
+              exit 0
+            fi
+            sleep 1
+          done
+          ls -l /dev/kvm || true
+          echo "::error::NOT_EXECUTED_RESOURCE_GATE - no usable KVM on this runner"
+          exit 1
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -57,12 +72,6 @@ jobs:
           cp out/decoded/smali/org/sempersupra/aar/golden/jni/NativePayloadStats.smali out/art/
           java -jar "$RUNNER_TEMP/apktool.jar" b -f -o out/art/reassembled.apk out/decoded
           sha256sum out/art/*.apk
-      - name: Enable KVM on disposable runner
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -w /dev/kvm
       - name: Observe ART and JNI calls on clean emulator
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
