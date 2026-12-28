@@ -23,3 +23,20 @@ class ManagedCases(unittest.TestCase):
         for record in (dict(result, exit=1), dict(result, stdout="ROW 0 3"),
                        dict(result, stdout="ROW 0 3\nROW 1 ?")):
             self.assertEqual(batch.classify(record, expected), "UNKNOWN")
+
+    def test_sampling_and_faults(self):
+        for case, values in {
+            "Clock": [1312, 1439, 0, 1439, 0, 1, 0, 127],
+            "Bins": [-1, -1, 0, 1, 1, 1, 2, 89478486],
+            "Clamp": [-128, -128, -128, -127, 0, 127, 127, 127],
+        }.items():
+            inputs = batch.trial_inputs(case, "0" * 32)
+            self.assertEqual(len(set(inputs)), 24)
+            self.assertEqual([batch.reference(case, x) for x in inputs[:8]], values)
+            self.assertNotEqual(inputs, batch.trial_inputs(case, "1" * 32))
+            self.assertEqual(inputs, batch.trial_inputs(case, "0" * 32))
+            with self.assertRaises(ValueError):
+                batch.trial_inputs(case, None)
+            changed = [x for x in inputs[:8] if batch.faulty(case, x) != batch.reference(case, x)]
+            self.assertEqual(changed, {"Clock": [-1440, 0, 1440], "Bins": [24],
+                                       "Clamp": [128, 2147483647]}[case])

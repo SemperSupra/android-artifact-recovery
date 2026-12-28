@@ -24,9 +24,9 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 6
       matrix:
-        case: [Month, Streak, Fare]
+        case: [Month, Streak, Fare, Clock, Bins, Clamp]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -78,12 +78,14 @@ jobs:
           from pathlib import Path
           trial = json.loads(Path("out/managed/replay.json").read_text())
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              print(f"### {trial['case']} · {trial['inputs']} inputs", file=out)
+              print(f"### {trial['case']} - {trial['inputs']} inputs", file=out)
               print("| Execution | Verdict |", file=out)
               print("|---|---|", file=out)
               for label, verdict in trial["observations"].items():
                   print(f"| {label} | {verdict} |", file=out)
               print("\nThe contrast reverses input order. The missing control omits the last row.", file=out)
+              if "art-mutant" in trial["observations"]:
+                  print("The mutant changes implementation behavior with inputs held fixed.", file=out)
               print(f"\nDEX changed: {trial['dex_changed']}. Checkout: {trial['revision']}", file=out)
           PY
       - name: Preserve the individual trial

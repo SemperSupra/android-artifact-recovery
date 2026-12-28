@@ -8,6 +8,7 @@ import json
 import math
 import os
 from pathlib import Path
+import secrets
 import subprocess
 import zipfile
 
@@ -17,6 +18,16 @@ CASES = {
     "Streak": [0, -1, 7, 11, 100, 101, 1212, 222103, 120003, 33322333, 1000000000,
                12233445, 445555, 2147483647, 909090909, 1111111111],
     "Fare": [0, -1, 9, 10, 11, 25, 26, 55, 56, 70, 71, 325, 326, 1440, 1441, 100],
+}
+CASES.update({
+    "Clock": [-2147483648, -1441, -1440, -1, 0, 1, 1440, 2147483647],
+    "Bins": [-2147483648, -1, 0, 1, 23, 24, 25, 2147483647],
+    "Clamp": [-2147483648, -129, -128, -127, 0, 127, 128, 2147483647],
+})
+MUTATIONS = {
+    "Clock": ("minute < 0", "minute <= 0"),
+    "Bins": ("(x - 1)", "(x - 0)"),
+    "Clamp": ("return 127", "return 126"),
 }
 GOLDENS = Path("goldens/managed-batches")
 OUT = Path("out/managed")
@@ -38,7 +49,38 @@ def reference(case, x):
             return -1
         quarters = math.ceil(max(0, x - 10) / 15)
         return min(1800, sum(125 if i < 4 else 75 for i in range(quarters)))
+    if case == "Clock":
+        return x % 1440
+    if case == "Bins":
+        return -1 if x < 0 else (x + 23) // 24
+    if case == "Clamp":
+        return min(127, max(-128, x))
     raise ValueError(case)
+
+
+def faulty(case, x):
+    if case == "Clock" and x % 1440 == 0:
+        return 1440
+    if case == "Bins" and x > 0 and x % 24 == 0:
+        return reference(case, x) + 1
+    if case == "Clamp" and x > 127:
+        return 126
+    return reference(case, x)
+
+
+def trial_inputs(case, seed):
+    values = CASES[case].copy()
+    if case in MUTATIONS:
+        require(isinstance(seed, str) and len(seed) == 32 and
+                all(c in "0123456789abcdef" for c in seed), "invalid sampling seed")
+        for i in itertools.count():
+            digest = hashlib.sha256(f"{case}/{seed}/{i}".encode()).digest()
+            x = int.from_bytes(digest[:4], "big") % 4001 - 2000
+            if x not in values:
+                values.append(x)
+            if len(values) == 24:
+                break
+    return values
 
 
 def sha(path):
@@ -77,7 +119,7 @@ def observe(report, label, cmd, inputs):
 
 def check(report):
     name = report["case"]
-    inputs = CASES[name]
+    inputs = trial_inputs(name, report.get("seed"))
     rows = [[x, reference(name, x)] for x in inputs]
     require(report["expected"] == rows, "reference drift")
     require(report["source"] == sha(GOLDENS / (name + ".java")), "source drift")
@@ -85,6 +127,11 @@ def check(report):
     expected = {"host-original": "MATCH", "host-recovered": "MATCH",
                 "art-original": "MATCH", "art-recovered": "MATCH",
                 "art-contrast": "DIFFERENT", "art-missing": "UNKNOWN"}
+    labels = {"driver", "original", "recovered"}
+    if name in MUTATIONS:
+        labels.add("mutant")
+        expected.update({"host-mutant": "DIFFERENT", "art-mutant": "DIFFERENT"})
+        require(report["dex"]["original"] != report["dex"]["mutant"], "inactive mutation")
     require(set(report["runs"]) == set(expected), "incomplete trial")
     for label, verdict in expected.items():
         rec = report["runs"][label]
@@ -95,10 +142,11 @@ def check(report):
             sequence = inputs[:-1]
         require(rec["inputs"] == sequence, label + " input drift")
         require(rec["verdict"] == classify(rec, rows) == verdict, label + " verdict")
-        require(classify(rec, [[x, reference(name, x)] for x in sequence]) == "MATCH",
+        oracle = faulty if label.endswith("-mutant") else reference
+        require(classify(rec, [[x, oracle(name, x)] for x in sequence]) == "MATCH",
                 label + " unexpected observations")
     require(report["device_files"] == report["containers"], "device identity mismatch")
-    require(set(report["containers"]) == {"driver", "original", "recovered"}, "missing container")
+    require(set(report["containers"]) == set(report["dex"]) == labels, "missing container")
     require(report["profile"][:3] == ["35", "x86_64", "1"], "wrong emulator")
 
 
@@ -136,8 +184,21 @@ def build(report):
     report["raw_java"] = sha(source)
     compile_one("recovered", source, case)
     require(report["raw_java"] == sha(source), "recovered source changed")
-    for label in ("original", "recovered"):
-        observe(report, "host-" + label, ["java", "-cp", f"{OUT}/driver:{OUT}/{label}"], CASES[case])
+    implementations = ["original", "recovered"]
+    if case in MUTATIONS:
+        before, after = MUTATIONS[case]
+        text = (GOLDENS / (case + ".java")).read_text()
+        require(text.count(before) == 1, "mutation site drift")
+        mutant = OUT / (case + ".java")
+        mutant.write_text(text.replace(before, after))
+        compile_one("mutant", mutant, case)
+        implementations.append("mutant")
+        # Draw new examples after compilation. Save the seed for offline verification.
+        report["seed"] = secrets.token_hex(16)
+    inputs = trial_inputs(case, report.get("seed"))
+    report["expected"] = [[x, reference(case, x)] for x in inputs]
+    for label in implementations:
+        observe(report, "host-" + label, ["java", "-cp", f"{OUT}/driver:{OUT}/{label}"], inputs)
 
 
 def android(report):
@@ -163,10 +224,12 @@ def android(report):
         shell("chmod", "444", target)
         report["device_files"][label] = shell("sha256sum", target).split()[0]
         require(report["device_files"][label] == expected, label + " device hash")
-    inputs = CASES[report["case"]]
-    for label, sequence in (("original", inputs), ("recovered", inputs),
-                            ("contrast", inputs[::-1]), ("missing", inputs[:-1])):
-        impl = "original" if label == "original" else "recovered"
+    inputs = trial_inputs(report["case"], report.get("seed"))
+    trials = {"original": inputs, "recovered": inputs, "contrast": inputs[::-1], "missing": inputs[:-1]}
+    if report["case"] in MUTATIONS:
+        trials["mutant"] = inputs
+    for label, sequence in trials.items():
+        impl = label if label in ("original", "mutant") else "recovered"
         path = f"{remote}/driver.jar:{remote}/{impl}.jar"
         observe(report, "art-" + label,
                 [*adb, "shell", "env", "CLASSPATH=" + path, "app_process", "/system/bin"], sequence)
@@ -177,7 +240,7 @@ def replay(path, case, revision):
     require(report["case"] == case and report["revision"] == revision, "case or revision drift")
     require(report["verdict"] == "PASS", "trial incomplete")
     check(report)
-    for label in ("driver", "original", "recovered"):
+    for label in report["containers"]:
         target = path / (label + ".jar")
         require(sha(target) == report["containers"][label], label + " JAR drift")
         with zipfile.ZipFile(target) as jar:
@@ -208,7 +271,7 @@ def main():
     OUT.mkdir(parents=True)
     report = {"case": case, "revision": os.environ["GITHUB_SHA"], "run": os.environ["GITHUB_RUN_ID"],
               "source": sha(GOLDENS / (case + ".java")), "probe": sha(GOLDENS / "Probe.java"),
-              "expected": [[x, reference(case, x)] for x in CASES[case]], "runs": {}, "verdict": "UNKNOWN"}
+              "expected": [], "runs": {}, "verdict": "UNKNOWN"}
     try:
         build(report)
         android(report)
