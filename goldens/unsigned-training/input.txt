@@ -1,0 +1,1 @@
+uint FUN_1100(uint param_1) { return (param_1 * 12 + 40) & 65535; }
