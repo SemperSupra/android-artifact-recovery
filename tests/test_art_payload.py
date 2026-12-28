@@ -4,6 +4,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import qualify_art_payload as art
+import replay_art_payload as replay
 
 
 class ArtPayloadTests(unittest.TestCase):
@@ -12,6 +13,11 @@ class ArtPayloadTests(unittest.TestCase):
             f"AAR {i} " + " ".join(map(str, art.reference(payload)))
             for i, payload in enumerate(art.VECTORS.values())
         ]
+
+    def test_independent_reference(self):
+        for data in art.VECTORS.values():
+            self.assertEqual(art.reference(data), replay.expected(data))
+        self.assertEqual(replay.expected(art.VECTORS["sample"]), [0x0F73BD21E3C006F6, 6, 1, 3, 3, 4])
 
     def test_exact_or_changed(self):
         self.assertEqual(art.compare("\n".join(self.lines)), "MATCH")

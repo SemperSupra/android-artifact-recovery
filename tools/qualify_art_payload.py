@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Compare original and Smali-reassembled DEX on one disposable API 35 emulator."""
 import base64
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 import zipfile
 
 from qualify_native_observations import VECTORS, digest, reference

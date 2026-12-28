@@ -7,6 +7,7 @@ on:
       - tests/fixtures/ArtPayloadProbe.java
       - tests/test_art_payload.py
       - tools/qualify_art_payload.py
+      - tools/replay_art_payload.py
       - tools/qualify_native_observations.py
       - goldens/jni-native/app/**
   push:
@@ -15,6 +16,7 @@ on:
       - .github/workflows/qualify-art-payload.yml
       - tests/fixtures/ArtPayloadProbe.java
       - tools/qualify_art_payload.py
+      - tools/replay_art_payload.py
 
 permissions:
   contents: read
@@ -24,14 +26,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: '8.11.1'
           cache-disabled: true
@@ -73,9 +75,27 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -no-metrics
           disable-animations: false
           script: python3 -B tools/qualify_art_payload.py
+      - name: Independently replay the receipt
+        run: |
+          set -euo pipefail
+          python3 -I -B tools/replay_art_payload.py out/art --revision "$GITHUB_SHA" | tee out/art/replay.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          trial = json.loads(Path("out/art/replay.json").read_text())
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print("### API 35 x86-64 ART and JNI", file=out)
+              print("Six inputs per implementation, six observable fields per input.", file=out)
+              print("\n| Execution | Result |\n|---|---|", file=out)
+              for name in ("original", "reassembled", "crossed", "missing"):
+                  print(f"| {name} | {trial['observations'][name]} |", file=out)
+              print("\nThe crossed and missing controls must differ and abstain respectively.", file=out)
+              print("Both implementations use the original x86-64 JNI library.", file=out)
+              print(f"\nCheckout: `{trial['revision']}`", file=out)
+          PY
       - name: Preserve source-known trial
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: art-payload
           path: out/art/
