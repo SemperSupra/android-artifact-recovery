@@ -27,7 +27,7 @@ indexed = runpy.run_path(str(ROOT / "index_flow.py"))["classify"]
 bounds = runpy.run_path(str(ROOT / "frame_bounds.py"))["classify"]
 require, width, study = grid["require"], grid["width"], grid["study"]
 paths, pairs = grid["paths"], study["INPUTS"]
-SOURCES = {"stress": "contrast.cpp", "independent": "independent.cpp"}
+SOURCES = {"stress": "contrast.cpp", "independent": "independent.cpp", "selection": "selection.cpp"}
 digest = study["digest"]
 
 
@@ -118,7 +118,9 @@ def main(mode, abi, variant="stress"):
     Path(variant + ".json").write_text(json.dumps(trials, sort_keys=True, indent=2) + "\n")
     for r in trials.values():
         validate(r)
-    if variant == "independent":
+    if variant == "selection":
+        require(trials["-O0"]["observations"]["path_d"]["branches"] > 0, "missing index branch")
+    if variant != "stress":
         control = json.loads(Path("stress.json").read_bytes())
         for level, record in trials.items():
             first = control[level]
