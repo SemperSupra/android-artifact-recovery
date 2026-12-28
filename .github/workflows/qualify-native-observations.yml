@@ -2,12 +2,26 @@ name: Qualify Linux native observations
 
 on:
   workflow_dispatch:
+    inputs:
+      matrix:
+        description: Run three independent Linux jobs instead of the legacy paired report
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/qualify-native-observations.yml
+      - tools/qualify_native_observations.py
+      - tools/replay_native_matrix.py
+      - goldens/jni-native/app/src/main/cpp/payload_stats.*
+      - goldens/jni-native/host-test/observe_payload.cpp
   pull_request:
     paths:
       - .github/workflows/qualify-native-observations.yml
       - goldens/jni-native/app/src/main/cpp/payload_stats.*
       - goldens/jni-native/host-test/observe_payload.cpp
       - tools/qualify_native_observations.py
+      - tools/replay_native_matrix.py
       - tests/test_native_observations.py
 
 permissions:
@@ -15,10 +29,11 @@ permissions:
 
 jobs:
   compare:
+    if: github.event_name == 'workflow_dispatch' && !inputs.matrix
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Check controls
@@ -33,9 +48,41 @@ jobs:
         run: python3 -I -B tools/qualify_native_observations.py --aarch64 --out out/arm.json
       - name: Retain available observations
         if: always() && github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: linux-native-observations
+          path: out/*.json
+          retention-days: 7
+          if-no-files-found: warn
+
+  observe:
+    if: github.event_name != 'workflow_dispatch' || inputs.matrix
+    name: Linux / ${{ matrix.lane }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {lane: x86, runner: ubuntu-24.04, flags: '', extra: ''}
+          - {lane: arm, runner: ubuntu-24.04-arm, flags: '--native-arm', extra: ''}
+          - {lane: cross, runner: ubuntu-24.04, flags: '--aarch64', extra: 'g++-aarch64-linux-gnu'}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Check controls and prepare user emulation
+        run: |
+          python3 -B -m unittest discover -s tests -p test_native_observations.py
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user g++ ${{ matrix.extra }}
+      - name: Compare and retain the original outputs
+        run: python3 -I -B tools/qualify_native_observations.py ${{ matrix.flags }} --out out/${{ matrix.lane }}.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-${{ matrix.lane }}
           path: out/*.json
           retention-days: 7
           if-no-files-found: warn
