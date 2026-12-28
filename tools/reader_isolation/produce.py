@@ -49,8 +49,8 @@ def sanitize(lines):
     return block
 
 
-def docker(*args, data=b""):
-    return subprocess.check_output(["docker", *args], input=data, timeout=60).decode().strip()
+def docker(*args):
+    return subprocess.check_output(["docker", *args], input=b"", timeout=60).decode().strip()
 
 
 def launch(payload, marker=None):
@@ -67,17 +67,20 @@ def launch(payload, marker=None):
                 and host["CapDrop"] == ["ALL"] and info["Config"]["User"] == "65534:65534"
                 and len(mounts) == 1 and mounts[0]["Source"] == str(READER)
                 and mounts[0]["Destination"] == "/reader.py" and not mounts[0]["RW"], "container")
-        answer = docker("start", "-ai", cid, data=payload)
+        answer = subprocess.check_output(["docker", "start", "-ai", cid], input=payload, timeout=60)
         require(docker("inspect", "-f", "{{.State.ExitCode}}", cid) == "0", "container exit")
         return answer
     finally:
         docker("rm", "-f", cid)
 
 
+def label(raw):
+    require(raw in (b"SIGN16\n", b"ZERO16\n", b"UNKNOWN\n"), "response")
+    return raw[:-1].decode("ascii")
+
+
 def classify(abi, lines):
-    answer = launch(encode([abi, lines]).encode())
-    require(answer in ("SIGN16", "ZERO16", "UNKNOWN"), "response")
-    return answer
+    return label(launch(encode([abi, lines]).encode()))
 
 
 def produce(abi):

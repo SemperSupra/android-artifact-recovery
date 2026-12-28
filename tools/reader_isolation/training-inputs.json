@@ -1,0 +1,191 @@
+{
+  "arm64-v8a": {
+    "abi": "arm64-v8a",
+    "blocks": {
+      "path_a": [
+        "sub sp, sp, #0x20",
+        "stp x29, x30, [sp, #0x10]",
+        "add x29, sp, #0x10",
+        "stur w0, [x29, #-0x4]",
+        "ldur w0, [x29, #-0x4]",
+        "bl target",
+        "R_AARCH64_CALL26 record_offset",
+        "sturh w0, [x29, #-0x6]",
+        "ldursh w0, [x29, #-0x6]",
+        "ldp x29, x30, [sp, #0x10]",
+        "add sp, sp, #0x20",
+        "ret"
+      ],
+      "path_b": [
+        "sub sp, sp, #0x20",
+        "stp x29, x30, [sp, #0x10]",
+        "add x29, sp, #0x10",
+        "stur w0, [x29, #-0x4]",
+        "ldur w0, [x29, #-0x4]",
+        "bl target",
+        "R_AARCH64_CALL26 record_offset",
+        "and w0, w0, #0xffff",
+        "ldp x29, x30, [sp, #0x10]",
+        "add sp, sp, #0x20",
+        "ret"
+      ],
+      "path_c": [
+        "sub sp, sp, #0x20",
+        "stp x29, x30, [sp, #0x10]",
+        "add x29, sp, #0x10",
+        "stur w0, [x29, #-0x4]",
+        "ldur w0, [x29, #-0x4]",
+        "bl target",
+        "R_AARCH64_CALL26 record_offset",
+        "ldp x29, x30, [sp, #0x10]",
+        "add sp, sp, #0x20",
+        "ret"
+      ],
+      "path_d": [
+        "sub sp, sp, #0x20",
+        "stp x29, x30, [sp, #0x10]",
+        "add x29, sp, #0x10",
+        "stur w0, [x29, #-0x4]",
+        "str w1, [sp, #0x8]",
+        "ldur w0, [x29, #-0x4]",
+        "bl target",
+        "R_AARCH64_CALL26 record_offset",
+        "ldr w8, [sp, #0x8]",
+        "strh w8, [sp, #0x6]",
+        "ldrsh w0, [sp, #0x6]",
+        "ldp x29, x30, [sp, #0x10]",
+        "add sp, sp, #0x20",
+        "ret"
+      ],
+      "path_e": [
+        "sub sp, sp, #0x20",
+        "stp x29, x30, [sp, #0x10]",
+        "add x29, sp, #0x10",
+        "stur w0, [x29, #-0x4]",
+        "str w1, [sp, #0x8]",
+        "ldur w0, [x29, #-0x4]",
+        "bl target",
+        "R_AARCH64_CALL26 record_offset",
+        "strh w0, [sp, #0x6]",
+        "ldr w8, [sp, #0x8]",
+        "strh w8, [sp, #0x6]",
+        "ldrsh w0, [sp, #0x6]",
+        "ldp x29, x30, [sp, #0x10]",
+        "add sp, sp, #0x20",
+        "ret"
+      ]
+    },
+    "callers": "c50d4d8d30b875680889b1768ed26534e566a165080de9e9dfbb9f70819fc3b4",
+    "compiler": "d198ba068aba6f32168c53538f2f4b81553d005f58d58bb3d01afc771c1d4db9",
+    "helper": "2a5d157aa38054e40991742a0fc4566beaecf79368ab393795238815c8e53958",
+    "image": "python@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2",
+    "probe": {
+      "host_env": false,
+      "interfaces": [
+        "lo"
+      ],
+      "reader": "437d5c6a9d0be528f9f2cbe012b9a04f8bf128c0a6bfbfbbf5cd92d80a10d2cb",
+      "readonly": true,
+      "uid": 65534,
+      "workspace": false
+    },
+    "reader": "e37b7e4b9e2a88c667066caf28dd5e51d0e54c4ab734b206af07983c32a7d919"
+  },
+  "x86_64": {
+    "abi": "x86_64",
+    "blocks": {
+      "path_a": [
+        "pushq %rbp",
+        "movq %rsp, %rbp",
+        "subq $0x10, %rsp",
+        "movl %edi, -0x4(%rbp)",
+        "movl -0x4(%rbp), %edi",
+        "callq target",
+        "R_X86_64_PLT32 record_offset-0x4",
+        "movw %ax, -0x6(%rbp)",
+        "movswl -0x6(%rbp), %eax",
+        "addq $0x10, %rsp",
+        "popq %rbp",
+        "retq",
+        "nopw %cs:(%rax,%rax)"
+      ],
+      "path_b": [
+        "pushq %rbp",
+        "movq %rsp, %rbp",
+        "subq $0x10, %rsp",
+        "movl %edi, -0x4(%rbp)",
+        "movl -0x4(%rbp), %edi",
+        "callq target",
+        "R_X86_64_PLT32 record_offset-0x4",
+        "movzwl %ax, %eax",
+        "addq $0x10, %rsp",
+        "popq %rbp",
+        "retq",
+        "nopl (%rax)"
+      ],
+      "path_c": [
+        "pushq %rbp",
+        "movq %rsp, %rbp",
+        "subq $0x10, %rsp",
+        "movl %edi, -0x4(%rbp)",
+        "movl -0x4(%rbp), %edi",
+        "callq target",
+        "R_X86_64_PLT32 record_offset-0x4",
+        "addq $0x10, %rsp",
+        "popq %rbp",
+        "retq",
+        "nopl (%rax)"
+      ],
+      "path_d": [
+        "pushq %rbp",
+        "movq %rsp, %rbp",
+        "subq $0x10, %rsp",
+        "movl %edi, -0x4(%rbp)",
+        "movl %esi, -0x8(%rbp)",
+        "movl -0x4(%rbp), %edi",
+        "callq target",
+        "R_X86_64_PLT32 record_offset-0x4",
+        "movl -0x8(%rbp), %eax",
+        "movw %ax, -0xa(%rbp)",
+        "movswl -0xa(%rbp), %eax",
+        "addq $0x10, %rsp",
+        "popq %rbp",
+        "retq",
+        "nopw (%rax,%rax)"
+      ],
+      "path_e": [
+        "pushq %rbp",
+        "movq %rsp, %rbp",
+        "subq $0x10, %rsp",
+        "movl %edi, -0x4(%rbp)",
+        "movl %esi, -0x8(%rbp)",
+        "movl -0x4(%rbp), %edi",
+        "callq target",
+        "R_X86_64_PLT32 record_offset-0x4",
+        "movw %ax, -0xa(%rbp)",
+        "movl -0x8(%rbp), %eax",
+        "movw %ax, -0xa(%rbp)",
+        "movw -0xa(%rbp), %ax",
+        "cwtl",
+        "addq $0x10, %rsp",
+        "popq %rbp",
+        "retq"
+      ]
+    },
+    "callers": "25db321ac0896ab13989133259d03c1e345ae1bcffe5669ed77f24f7746c11e7",
+    "compiler": "d198ba068aba6f32168c53538f2f4b81553d005f58d58bb3d01afc771c1d4db9",
+    "helper": "7f4463d5368ecb7db255350611552ab3fa495b9c199ff1f864e331f3ca0341ee",
+    "image": "python@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2",
+    "probe": {
+      "host_env": false,
+      "interfaces": [
+        "lo"
+      ],
+      "reader": "437d5c6a9d0be528f9f2cbe012b9a04f8bf128c0a6bfbfbbf5cd92d80a10d2cb",
+      "readonly": true,
+      "uid": 65534,
+      "workspace": false
+    },
+    "reader": "e37b7e4b9e2a88c667066caf28dd5e51d0e54c4ab734b206af07983c32a7d919"
+  }
+}

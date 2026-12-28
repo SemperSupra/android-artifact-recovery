@@ -4,24 +4,40 @@ import json
 import os
 from pathlib import Path
 
-CALLERS = {"arm64-v8a": "c50d4d8d30b875680889b1768ed26534e566a165080de9e9dfbb9f70819fc3b4",
-           "x86_64": "25db321ac0896ab13989133259d03c1e345ae1bcffe5669ed77f24f7746c11e7"}
+INPUTS_SHA256 = "37e396de293ff8e8024c02f0b971a73ec70577b591924d46871dfe5e07a230e0"
 LABELS = dict(path_a="SIGN16", path_b="ZERO16", path_c="UNKNOWN", path_d="UNKNOWN", path_e="UNKNOWN")
+
+
+def encode(doc):
+    return json.dumps(doc, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def training_inputs(abi):
+    path = Path(__file__).with_name("training-inputs.json")
+    raw = path.read_text(encoding="utf8")
+    if hashlib.sha256(raw.encode()).hexdigest() != INPUTS_SHA256:
+        raise ValueError("training input pin")
+    inputs = json.loads(raw)
+    if abi not in inputs:
+        raise ValueError("unknown ABI")
+    return inputs[abi]
 
 
 def score(raw, digest, abi, run, sha):
     if hashlib.sha256(raw.encode()).hexdigest() != digest:
         raise ValueError("report digest")
     doc = json.loads(raw)
-    if (doc["abi"], doc["run"], doc["revision"], doc["callers"]) != (abi, run, sha, CALLERS[abi]):
-        raise ValueError("report identity")
-    if doc["probe"]["reader"] != "437d5c6a9d0be528f9f2cbe012b9a04f8bf128c0a6bfbfbbf5cd92d80a10d2cb":
-        raise ValueError("reader")
-    if doc["first"] != LABELS or doc["reverse"] != LABELS or doc["removed"] != dict.fromkeys(LABELS, "UNKNOWN"):
-        raise ValueError("labels or controls")
-    if set(doc["blocks"]) != set(LABELS) or any("path_" in line or "<" in line or ">" in line
-                                               for lines in doc["blocks"].values() for line in lines):
-        raise ValueError("listing identity")
+    if type(doc) is not dict or encode(doc) != raw:
+        raise ValueError("noncanonical report")
+    expected = training_inputs(abi)
+    expected.update(run=run, revision=sha, first=LABELS, reverse=LABELS,
+                    removed=dict.fromkeys(LABELS, "UNKNOWN"))
+    if set(doc) != set(expected):
+        raise ValueError("report fields")
+    # Canonical comparisons distinguish booleans from integer flags.
+    for field, value in expected.items():
+        if encode(doc[field]) != encode(value):
+            raise ValueError("unexpected training report field: " + field)
     return doc
 
 

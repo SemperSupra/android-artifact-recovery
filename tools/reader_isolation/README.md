@@ -29,3 +29,25 @@ This is a test of the data supplied to one reviewed reader on public
 training inputs. The producer and workflow are trusted. Public source,
 compiler patterns and prior examples are known. No unseen sample,
 hostile-code containment claim or independent human review is implied.
+
+## Downstream training checks
+
+The reference file contains the build identities, observed probe and
+normalized inputs shared by [the first trial](https://github.com/SemperSupra/android-artifact-recovery/actions/runs/52305209883)
+and [its main repeat](https://github.com/SemperSupra/android-artifact-recovery/actions/runs/52306126152).
+The scorer pins that file separately from the producer and checks the
+entire canonical report, including each listing and the probe fields.
+A changed build or runtime requires review. Keep an unexpected report
+as a failed comparison. Never refresh the reference automatically.
+
+The digest supplied by the producer checks transport consistency.
+The public reference lets the scorer reject inconsistent training
+records even if their digests have been recomputed. It cannot prove who
+produced a matching record or that a container actually ran. Only the
+reader file is mounted for classification. Do not use this disclosed
+answer map or these published inputs to score an unseen case.
+
+Earlier launchers trimmed whitespace before comparing labels. They
+establish label equality only. The revised launcher checks the exact
+stdout bytes before decoding. Each accepted response is one ASCII label
+followed by exactly one LF. This leaves the frozen reader unchanged.
