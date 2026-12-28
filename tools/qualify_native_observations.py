@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import itertools
 import json
+import os
 import pathlib
 import platform
 import shutil
@@ -59,17 +60,20 @@ def observe(command, payload):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--aarch64", action="store_true", help="cross-build and run only under qemu-aarch64")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--native-arm", action="store_true", help="native AArch64 Linux and QEMU user mode")
+    target.add_argument("--aarch64", action="store_true", help="cross-build and run only under qemu-aarch64")
     parser.add_argument("--sysroot", type=pathlib.Path, help="optional extracted AArch64 compiler sysroot")
     args = parser.parse_args()
     if args.sysroot and not args.aarch64:
         parser.error("--sysroot requires --aarch64")
-    arch = "aarch64" if args.aarch64 else "x86_64"
+    host = "aarch64" if args.native_arm else "x86_64"
+    arch = "aarch64" if args.aarch64 else host
     qemu = shutil.which(f"qemu-{arch}-static") or shutil.which(f"qemu-{arch}")
     compiler = (shutil.which("aarch64-linux-gnu-g++") or shutil.which("aarch64-linux-gnu-g++-13")
                 if args.aarch64 else shutil.which("g++"))
-    if platform.system() != "Linux" or platform.machine() != "x86_64" or not compiler or not qemu:
-        parser.error(f"requires x86_64 Linux, {arch} g++ with static libraries and qemu-{arch} user mode")
+    if platform.system() != "Linux" or platform.machine() != host or not compiler or not qemu:
+        parser.error(f"requires {host} Linux, {arch} g++ with static libraries and qemu-{arch} user mode")
     tools = {}
     for name, tool in (("qemu", qemu), ("compiler", compiler)):
         tools[name] = {
@@ -79,7 +83,9 @@ def main():
     report = {
         "scope": f"Linux {arch} source-known C++ core only",
         "tools": tools,
-        "sources": {str(src.relative_to(ROOT)): digest(src.read_bytes()) for src in SOURCES},
+        "host": platform.machine(), "target": arch,
+        "revision": os.getenv("GITHUB_SHA"), "run": os.getenv("GITHUB_RUN_ID"),
+        "sources": {src.relative_to(ROOT).as_posix(): digest(src.read_bytes()) for src in SOURCES},
         "vectors": {k: {"sha256": digest(v), "expected": reference(v)} for k, v in VECTORS.items()},
         "runs": [],
     }
@@ -93,7 +99,7 @@ def main():
                            timeout=60, check=True)
             elf = binary.read_bytes()
             machine = int.from_bytes(elf[18:20], "little")
-            if elf[:6] != b"\x7fELF\x02\x01" or machine != (183 if args.aarch64 else 62):
+            if elf[:6] != b"\x7fELF\x02\x01" or machine != (183 if arch == "aarch64" else 62):
                 raise SystemExit("unexpected ELF class, byte order or machine")
             binary_sha = digest(elf)
             commands = {"qemu-user": [qemu, binary]}

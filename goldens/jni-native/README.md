@@ -56,3 +56,23 @@ This exercise covers only the Linux C++ source on these vectors. Android
 linking, ART, JNI calls, device behavior and recovery accuracy remain open.
 The distribution QEMU version is recorded per run. It does not qualify a
 separate pinned runtime.
+
+## Native and emulated Linux comparison
+
+The matrix runs three independent standard Ubuntu jobs. The x86 and arm
+jobs each compare a native static executable to the same executable under
+QEMU user mode. The cross job builds AArch64 on x86-64 and uses QEMU only.
+On AArch64 Linux use --native-arm with the observer. Manual dispatch
+defaults to the original two reports. Enable the matrix input for all three.
+
+Verify GitHub archive digests first. Put x86.json, arm.json and cross.json
+from the same matrix in one directory. Supply the numeric run and full
+checkout SHA independently, including the synthetic merge SHA for a PR.
+
+    python3 -I -B tools/replay_native_matrix.py ./reports --run "$RUN_ID" --revision "$CHECKOUT_SHA"
+
+The reader checks source and vector identities, host and target, optimization
+levels, complete observations, controls and same-binary pairing within each
+native job. It emits a consumer summary and returns nonzero with UNKNOWN
+for incomplete or inconsistent evidence. Linux agreement across these 60
+observations cannot establish Android ARM64, device or joined CRE behavior.

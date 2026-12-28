@@ -1,5 +1,6 @@
 import importlib.util
 import pathlib
+import runpy
 import unittest
 
 path = pathlib.Path(__file__).resolve().parents[1] / "tools/qualify_native_observations.py"
@@ -24,3 +25,13 @@ class NativeObservationTests(unittest.TestCase):
             self.assertEqual(obs.classify(record, expected), "UNKNOWN")
         for text in ("", "12 3", "12 3 1 1 1 bad", "12 3 1 1 1 3 0"):
             self.assertEqual(obs.classify(dict(valid, stdout=text), expected), "UNKNOWN")
+
+    def test_matrix_requires_host_and_target(self):
+        matrix = runpy.run_path(str(path.with_name("replay_native_matrix.py")))
+        wrong = dict(host="x86_64", target="aarch64", run="7", revision="c" * 40)
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            matrix["verify"](wrong, "arm", "7", "c" * 40)
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            matrix["verify"](wrong, "cross", "8", "c" * 40)
+        with self.assertRaisesRegex(ValueError, "run and checkout"):
+            matrix["replay"](path.parent, "7", "main")
