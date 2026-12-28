@@ -6,6 +6,7 @@ on:
       - .github/workflows/managed-batches.yml
       - goldens/managed-batches/**
       - tools/managed_batch.py
+      - tools/select_managed.py
       - tests/test_managed_batch.py
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - .github/workflows/managed-batches.yml
       - goldens/managed-batches/**
       - tools/managed_batch.py
+      - tools/select_managed.py
 
 permissions:
   contents: read
@@ -78,15 +80,18 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I -B tools/managed_batch.py ${{ matrix.case }} --replay out/managed --revision "$GITHUB_SHA" | tee out/managed/replay.json
+          python3 -I -B tools/select_managed.py ${{ matrix.case }} out/managed --revision "$GITHUB_SHA" --run "$GITHUB_RUN_ID" | tee out/managed/selection.json
           python3 - <<'PY'
           import json, os
           from pathlib import Path
           trial = json.loads(Path("out/managed/replay.json").read_text())
+          selection = json.loads(Path("out/managed/selection.json").read_text())
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
               print(f"### {trial['case']} - {trial['inputs']} inputs", file=out)
               print(f"Raw recovery: **{trial['verdict']}**", file=out)
               if trial["case"] == "Peak":
                   print("Known raw mismatch. Only the separate source-informed candidate matches.", file=out)
+              print(f"Selected ART payload: {selection['selected']} ({selection['basis']})", file=out)
               print("| Execution | Verdict |", file=out)
               print("|---|---|", file=out)
               for label, verdict in trial["observations"].items():
@@ -108,6 +113,7 @@ jobs:
           path: |
             out/managed/receipt.json
             out/managed/replay.json
+            out/managed/selection.json
             out/managed/*.jar
             out/managed/assembly/smali/golden/*.smali
             out/managed/overlay/*.java

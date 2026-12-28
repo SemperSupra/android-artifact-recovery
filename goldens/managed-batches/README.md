@@ -87,6 +87,23 @@ resets and incomplete execution invalidate the trial. A clean sweep only
 covers this finite domain. The full trial also tests sampled sequences
 and fresh-process suffixes.
 
+## Choose the tested ART payload
+
+The job records a selection without changing or executing the selected file.
+After verifying the GitHub archive digest, use a matching trusted checkout
+and supply the independently obtained run ID and checkout SHA. For example,
+
+    python3 -I -B tools/select_managed.py Peak ./managed-Peak --revision "$CHECKOUT_SHA" --run "$RUN_ID"
+
+The selector first replays the complete trial, including controls and file
+identities. Raw agreement selects recovered.jar. A confirmed raw difference
+on both runtimes and a failing raw sequence sweep allow assembly.jar only
+when the Smali outputs agree on all tested paths. A missing or inconsistent
+trial exits nonzero with no selection. Peak retains its DIFFERENT verdict.
+The separate source-informed candidate is never eligible. The JSON names
+the selected JAR and binds both JAR and DEX hashes. This choice is scoped
+to recorded inputs on API 35 x86_64 ART and grants no deployment authority.
+
 ## Recheck one batch
 
 Unpack the managed-CASE artifact into an empty directory. From a matching
