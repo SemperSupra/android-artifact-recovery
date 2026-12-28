@@ -69,6 +69,23 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -no-metrics
           disable-animations: false
           script: python3 -B tools/managed_batch.py ${{ matrix.case }}
+      - name: Replay and summarize this batch
+        run: |
+          set -euo pipefail
+          python3 -I -B tools/managed_batch.py ${{ matrix.case }} --replay out/managed --revision "$GITHUB_SHA" | tee out/managed/replay.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          trial = json.loads(Path("out/managed/replay.json").read_text())
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print(f"### {trial['case']} · {trial['inputs']} inputs", file=out)
+              print("| Execution | Verdict |", file=out)
+              print("|---|---|", file=out)
+              for label, verdict in trial["observations"].items():
+                  print(f"| {label} | {verdict} |", file=out)
+              print("\nThe contrast reverses input order. The missing control omits the last row.", file=out)
+              print(f"\nDEX changed: {trial['dex_changed']}. Checkout: {trial['revision']}", file=out)
+          PY
       - name: Preserve the individual trial
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -76,6 +93,7 @@ jobs:
           name: managed-${{ matrix.case }}
           path: |
             out/managed/receipt.json
+            out/managed/replay.json
             out/managed/*.jar
             out/managed/decoded/sources/golden/*.java
           retention-days: 7

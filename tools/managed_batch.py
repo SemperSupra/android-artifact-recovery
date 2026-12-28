@@ -172,10 +172,38 @@ def android(report):
                 [*adb, "shell", "env", "CLASSPATH=" + path, "app_process", "/system/bin"], sequence)
 
 
+def replay(path, case, revision):
+    report = json.loads((path / "receipt.json").read_bytes())
+    require(report["case"] == case and report["revision"] == revision, "case or revision drift")
+    require(report["verdict"] == "PASS", "trial incomplete")
+    check(report)
+    for label in ("driver", "original", "recovered"):
+        target = path / (label + ".jar")
+        require(sha(target) == report["containers"][label], label + " JAR drift")
+        with zipfile.ZipFile(target) as jar:
+            require(jar.namelist() == ["classes.dex"], "unexpected DEX set")
+            require(hashlib.sha256(jar.read("classes.dex")).hexdigest() == report["dex"][label],
+                    label + " DEX drift")
+    source = path / "decoded/sources/golden" / (case + ".java")
+    require(sha(source) == report["raw_java"], "raw source drift")
+    return {"case": case, "run": report["run"], "revision": revision, "verdict": "PASS",
+            "inputs": len(report["expected"]), "dex_changed": report["dex"]["original"] != report["dex"]["recovered"],
+            "observations": {k: v["verdict"] for k, v in report["runs"].items()}}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=CASES)
+    parser.add_argument("--replay", type=Path, help="check the unpacked artifact offline without running Java or adb")
+    parser.add_argument("--revision", help="expected checkout SHA from the CI checkout step")
     args = parser.parse_args()
+    if args.replay:
+        if not args.revision:
+            parser.error("--replay requires --revision")
+        print(json.dumps(replay(args.replay, args.case, args.revision), indent=2))
+        return
+    if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+        parser.error("build and device execution require a disposable hosted runner")
     case = args.case
     OUT.mkdir(parents=True)
     report = {"case": case, "revision": os.environ["GITHUB_SHA"], "run": os.environ["GITHUB_RUN_ID"],
