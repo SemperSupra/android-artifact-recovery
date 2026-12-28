@@ -24,3 +24,20 @@ as lost coverage. A passed measurement can have zero positive hits.
 
 These are disclosed stress examples. No blind qualification or
 generalization claim. Preserve failures and do not tune the readers.
+
+## Separate authorship
+
+The initial contrast uses indexed arrays. A separate Codex agent supplied
+independent.cpp from the function contract without the reader, prior
+conversation or initial source. It uses a fixed aligned array, a padded
+structure, an early return and a conditional destination. This separates
+authorship only. Both inputs are disclosed. Check the resulting listings
+for overlap with each other and earlier training before counting them.
+
+Run python3 -I -B -m unittest discover -s tests -p test_frame_stress.py
+to check the oracle offline. The frame-stress workflow produces one
+archive per ABI containing stress.json and independent.json. Inspect
+each optimization level separately. In observations, baseline combines
+the original readers, flow reports the candidate and removed contains
+both answers after removing references. A green check allows UNKNOWN
+on every positive. Keep both coverage and control counts visible.
