@@ -20,6 +20,7 @@ jobs:
     outputs:
       report: ${{ steps.freeze.outputs.report }}
       independent: ${{ steps.other.outputs.report }}
+      selection: ${{ steps.choice.outputs.report }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -30,12 +31,15 @@ jobs:
         run: python3 -I -B tools/frame_stress.py freeze arm64-v8a
       - id: other
         run: python3 -I -B tools/frame_stress.py freeze arm64-v8a independent
+      - id: choice
+        run: python3 -I -B tools/frame_stress.py freeze arm64-v8a selection
   x86:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     outputs:
       report: ${{ steps.freeze.outputs.report }}
       independent: ${{ steps.other.outputs.report }}
+      selection: ${{ steps.choice.outputs.report }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -46,6 +50,8 @@ jobs:
         run: python3 -I -B tools/frame_stress.py freeze x86_64
       - id: other
         run: python3 -I -B tools/frame_stress.py freeze x86_64 independent
+      - id: choice
+        run: python3 -I -B tools/frame_stress.py freeze x86_64 selection
   compare:
     needs: [arm, x86]
     runs-on: ubuntu-24.04
@@ -71,6 +77,9 @@ jobs:
       - run: python3 -I -B tools/frame_stress.py compare "${{ matrix.abi }}" independent
         env:
           FROZEN: ${{ needs[matrix.key].outputs.independent }}
+      - run: python3 -I -B tools/frame_stress.py compare "${{ matrix.abi }}" selection
+        env:
+          FROZEN: ${{ needs[matrix.key].outputs.selection }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -78,5 +87,6 @@ jobs:
           path: |
             stress.json
             independent.json
+            selection.json
           retention-days: 7
           if-no-files-found: error

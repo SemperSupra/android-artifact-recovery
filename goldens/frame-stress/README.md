@@ -41,3 +41,21 @@ each optimization level separately. In observations, baseline combines
 the original readers, flow reports the candidate and removed contains
 both answers after removing references. A green check allows UNKNOWN
 on every positive. Keep both coverage and control counts visible.
+
+## Changed-index and alias controls
+
+Run selection.cpp alongside both previous sources, with all readers
+frozen at c48b1b34. A separate Codex agent designed this disclosed
+fixture from the behavioral contract. The integrator corrected C's
+return declaration to match the unsigned driver. No reader changes
+or blind evaluation are part of this comparison.
+
+A uses XOR and a mask. B selects odd positions. D initializes distinct
+helper and replacement slots, then changes the read index for 32775.
+E writes the replacement to the helper slot for 7 and another slot
+for 32775. A and B have unconditional extension labels. C, D and E
+must remain UNKNOWN across both inputs. Require an actual O0 branch
+in D, both choices per input, identical numeric results across sources,
+no wrong labels and abstention on missing references. Report coverage
+even if all positives are missed. Inspect selection.json in each archive
+separately from stress.json and independent.json.

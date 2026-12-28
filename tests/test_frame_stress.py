@@ -50,3 +50,18 @@ class FrameStress(unittest.TestCase):
             changed = dict(observations, path_d=dict(observations["path_d"], **{key: value}))
             with self.assertRaises(ValueError):
                 check(dict(report, observations=changed))
+
+    def test_selection_indices(self):
+        for i, n in stress["pairs"]:
+            self.assertLess((i ^ (i >> 5)) & 7, 8)
+            self.assertIn(1 + 2 * ((i >> 2) & 3), (1, 3, 5, 7))
+            _, _, helper, _, _, d, e = stress["oracle"](i, n)
+            other = n if n == 7 else -32761
+            self.assertNotEqual(helper, other)
+            base = i & 1
+            cells = {base: helper, base + 2: other}
+            self.assertEqual(cells[base if n == 7 else base + 2], d)
+            base = i & 3
+            cells = {base: helper}
+            cells[base if n == 7 else base + 4] = other
+            self.assertEqual(cells[base], e)
