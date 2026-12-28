@@ -1,0 +1,41 @@
+name: Qualify Linux native observations
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/qualify-native-observations.yml
+      - goldens/jni-native/app/src/main/cpp/payload_stats.*
+      - goldens/jni-native/host-test/observe_payload.cpp
+      - tools/qualify_native_observations.py
+      - tests/test_native_observations.py
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check controls
+        run: python3 -B -m unittest discover -s tests -p test_native_observations.py
+      - name: Prepare Linux user emulation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user g++-aarch64-linux-gnu
+      - name: Compare native and emulated x86-64
+        run: python3 -I -B tools/qualify_native_observations.py --out out/x86.json
+      - name: Compare emulated AArch64 to the reference
+        run: python3 -I -B tools/qualify_native_observations.py --aarch64 --out out/arm.json
+      - name: Retain available observations
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-observations
+          path: out/*.json
+          retention-days: 7
+          if-no-files-found: warn
