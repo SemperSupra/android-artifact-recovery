@@ -1,0 +1,83 @@
+name: Unsigned record offset training
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/unsigned-training.yml
+      - goldens/unsigned-training/**
+      - tools/unsigned_training.py
+      - tests/test_unsigned_training.py
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/unsigned-training.yml
+      - goldens/unsigned-training/**
+      - tools/unsigned_training.py
+permissions:
+  contents: read
+jobs:
+  parse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      candidate: ${{ steps.freeze.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          sparse-checkout: /goldens/unsigned-training/input.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - id: freeze
+        run: |
+          set -euo pipefail
+          test ! -e tools/unsigned_training.py
+          test ! -e goldens/unsigned-training/offset.cpp
+          mkdir "$RUNNER_TEMP/parser"
+          cp goldens/unsigned-training/input.txt "$RUNNER_TEMP/parser/"
+          cd "$RUNNER_TEMP/parser"
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/SemperSupra/android-artifact-recovery/97a6a38d5097db2f412a4c3f5ee99f0a9c7c780b/tools/recover_ndk_jni_semantics_v0.py -o parser.py
+          echo "bc94bc62787c76adfcfff6c5ef8a1821580fc5cac0d9e456a08c3dfc5b383b26  parser.py" | sha256sum -c -
+          python3 -I -B - <<'PY' >> "$GITHUB_OUTPUT"
+          import hashlib, json, runpy
+          from pathlib import Path
+          parse = runpy.run_path("parser.py")["parse_c"]
+          raw = Path("input.txt").read_bytes()
+          text = raw.decode("ascii")
+          tree = parse(text)
+          for bad in (text.replace("uint", "int"), text.replace("uint", "int", 1),
+                      text.replace("return", "param_1++; return")):
+              try:
+                  parse(bad)
+              except ValueError:
+                  continue
+              raise ValueError("unexpected accepted pseudocode")
+          print("candidate=" + json.dumps({"input": hashlib.sha256(raw).hexdigest(),
+                                            "parser": hashlib.sha256(Path("parser.py").read_bytes()).hexdigest(),
+                                            "ir": tree}, sort_keys=True))
+          PY
+  compare:
+    needs: parse
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tests -p test_unsigned_training.py
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973"
+      - run: python3 -I -B tools/unsigned_training.py "${{ matrix.abi }}"
+        env:
+          CANDIDATE: ${{ needs.parse.outputs.candidate }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: training-${{ matrix.abi }}
+          path: training.json
+          retention-days: 7
+          if-no-files-found: error
