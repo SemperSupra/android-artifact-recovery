@@ -1,3 +1,5 @@
+import hashlib
+import json
 from pathlib import Path
 import runpy
 import sys
@@ -12,6 +14,20 @@ finally:
 
 
 class Transfer(unittest.TestCase):
+    def test_receipt_identity(self):
+        def encode(obj):
+            return (json.dumps(obj, sort_keys=True) + "\n").encode()
+
+        base = dict(run="42", case="jni-native", revision="123")
+        doc = dict(**base, baseline=base, parent=hashlib.sha256(encode(base)).hexdigest())
+        verify = trial["checked_parent"]
+        self.assertEqual(verify(encode(doc), "jni-native"), doc)
+        self.assertRaises(ValueError, verify, encode(doc), "kotlin-dex")
+        self.assertRaises(ValueError, verify, encode(doc).strip(), "jni-native")
+        self.assertRaises(ValueError, verify, encode(dict(doc, run="43")), "jni-native")
+        base["reader_ms"] = 1
+        self.assertRaises(ValueError, verify, encode(doc), "jni-native")
+
     def test_java_integer_controls(self):
         compute = trial["expected_code"]
         rows = trial["values"]("jni-native")["normal"][1]

@@ -260,16 +260,28 @@ def observe(doc, apk, libs):
         part["behavior"] = "FIELDS_MATCH" if case == NATIVE else "MATCH"
 
 
+def checked_parent(raw, expected):
+    parent = json.loads(raw)
+    require((json.dumps(parent, sort_keys=True) + "\n").encode() == raw, "report encoding")
+    require(parent["case"] == expected and parent["baseline"]["case"] == expected and
+            all(parent[k] == parent["baseline"][k] for k in ("revision", "run")), "report identity")
+    baseline = (json.dumps(parent["baseline"], sort_keys=True) + "\n").encode()
+    require(hashlib.sha256(baseline).hexdigest() == parent["parent"], "baseline identity")
+    return parent
+
+
 def main(case):
     api_map.main(case)
-    parent = json.loads(Path("out/apk-transfer/api.json").read_bytes())
+    report = Path("out/apk-transfer/api.json").read_bytes()
+    parent = checked_parent(report, case)
     base = parent["baseline"]
     build = Path("goldens") / case / "app/build"
     apk, = (build / "outputs/apk/release").glob("*.apk")
     require(sha(apk) == base["apk"], "original changed")
     ROOT.mkdir(parents=True)
     doc = dict(run=base["run"], revision=base["revision"], case=case, candidates={}, sent={},
-               api=sha(Path("out/apk-transfer/api.json")), original=dict(apk=sha(apk), dex=base["dex"]),
+               api=hashlib.sha256(report).hexdigest(), api_record=parent,
+               original=dict(apk=sha(apk), dex=base["dex"]),
                raw={k: v["sources"] for k, v in base["readers"].items()}, pins=base["pins"], libs=base["libs"])
     try:
         cache = Path.home() / ".gradle/caches/modules-2/files-2.1"

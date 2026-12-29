@@ -24,3 +24,12 @@ disposable public Ubuntu runner. Retain the JSON for seven days.
 This isolates one observed arithmetic expression on a disclosed release.
 The original native library is shared. Matching this object surface cannot
 establish binary compatibility, general recovery or independent validation.
+
+## Receipt repeat after review
+
+The first runtime reports retained an input report digest without its
+preimage. The input report includes timings specific to each run.
+Repeat both jobs and embed the exact JSON record so a reviewer can
+check both links offline. Keep all previously observed mismatches.
+Require the same results, including the arithmetic control, and keep
+the earlier limitation in the record.
