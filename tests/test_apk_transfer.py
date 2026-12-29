@@ -7,6 +7,23 @@ trial = runpy.run_path(str(Path(__file__).resolve().parents[1] / "tools/apk_tran
 
 
 class Transfer(unittest.TestCase):
+    def test_exit_contract(self):
+        observe = trial["reader_state"]
+        result = subprocess.CompletedProcess([], 3, stdout="", stderr="finished with errors, count: 10")
+        self.assertEqual(observe("jadx", result), ("PARTIAL", 10))
+        self.assertRaises(ValueError, observe, "ddc", result)
+        for code in (1, 2, -9):
+            result.returncode = code
+            self.assertRaises(ValueError, observe, "jadx", result)
+        result.returncode = 3
+        result.stderr = ""
+        self.assertRaises(ValueError, observe, "jadx", result)
+
+    def test_getters(self):
+        text = "public final int getSize() { return this.size; }"
+        self.assertEqual(trial["repeated"](text), {})
+        self.assertEqual(trial["repeated"](text*2), {"getSize": 2})
+
     def test_incomplete(self):
         compare = trial["compare"]
         good = dict(stage="execution", exit=0, stdout="sample\n")

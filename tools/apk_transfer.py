@@ -1,4 +1,5 @@
 """Application-class compile probe for two fixed release builds. Never accepts an APK path."""
+from collections import Counter
 import hashlib
 import json
 import os
@@ -57,6 +58,20 @@ def compare(original, result):
     return "MATCH" if result["stdout"] == original else "DIFFERENT"
 
 
+def reader_state(name, result):
+    if result.returncode == 0:
+        return "COMPLETED", None
+    counts = re.findall(r"finished with errors, count:\s*(\d+)", result.stdout + "\n" + result.stderr)
+    require(name == "jadx" and result.returncode == 3 and len(counts) == 1 and int(counts[0]) > 0,
+            f"{name} incomplete, exit {result.returncode}")
+    return "PARTIAL", int(counts[0])
+
+
+def repeated(text):
+    names = re.findall(r"\bpublic\s+(?:final\s+)?[\w.$]+\s+(get\w+)\s*\(\s*\)\s*\{", text)
+    return {k: v for k, v in Counter(names).items() if v > 1}
+
+
 def decode(doc, provider, dex, libs, tmp):
     stage = OUT / provider
     stage.mkdir()
@@ -68,8 +83,10 @@ def decode(doc, provider, dex, libs, tmp):
         process = run(tmp / "jadx/bin/jadx", "--no-res", "--no-imports", "--show-bad-code",
                       "-d", source, dex)
         source /= "sources"
-    require(sha(dex) == doc["dex"] and process.returncode in (0, 1, 2), "reader or input")
-    row = dict(reader_exit=process.returncode, reader_ms=round((time.monotonic()-begin)*1000),
+    require(sha(dex) == doc["dex"], "DEX changed during read")
+    state, count = reader_state(provider, process)
+    row = dict(reader_exit=process.returncode, reader_state=state, reported_errors=count,
+               reader_ms=round((time.monotonic()-begin)*1000),
                behavior="UNKNOWN", compilation="UNKNOWN", source_count=len(list(source.rglob("*.java"))))
     require(row["source_count"] > 0, "no output")
     _, package, names = CASES[doc["case"]]
@@ -81,6 +98,7 @@ def decode(doc, provider, dex, libs, tmp):
     require(all(p.resolve().parent == parent.absolute() and not p.is_symlink() and
                 0 < p.stat().st_size < 131072 for p in sources), "file bounds")
     row["sources"] = {p.name: sha(p) for p in sources}
+    row["repeated_getters"] = {p.name: repeated(p.read_text(encoding="utf-8")) for p in sources}
     classes = stage / "classes"
     classes.mkdir()
     result = run("javac", "-proc:none", "-XDrawDiagnostics", "-classpath", os.pathsep.join(map(str, libs)),
