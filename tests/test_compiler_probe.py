@@ -9,6 +9,13 @@ assess = trial["assess"]
 
 
 class Comparison(unittest.TestCase):
+    def test_input_identity(self):
+        first = dict(compiler="javac", backend="d8", classes={"A": "abc"}, sources={"A": "xyz"})
+        second = dict(first, backend="dx")
+        trial["same_input"](first, second)
+        for key in ("classes", "sources", "backend", "compiler"):
+            self.assertRaises(ValueError, trial["same_input"], first, {**second, key: "changed"})
+
     def test_instruction_keys(self):
         dump = "xx |[000150] golden.Foo.step:(I)I\nxx |0000: goto 0003 // +0003"
         self.assertEqual(read(dump), read(dump.replace("0150", "0148")))

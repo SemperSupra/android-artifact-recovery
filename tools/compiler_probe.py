@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import time
@@ -12,6 +13,7 @@ import zipfile
 prior = runpy.run_path(str(Path(__file__).with_name("source_check.py")))
 batch, sha, command, require = (prior[k] for k in ("batch", "sha", "command", "require"))
 tools = prior["translation"]
+DX = "9b13bc80bf86f193f8de9c959f52a8ff83fc85a1cc552f5126f1140da9b85a36"
 ECJ = "97c566b120009c203a2fc8b291f4a9adbc171cf1ccb70f06f6b4e1828c00ce8e"
 JADX = "545ea2be9c242511bc145755cf4bda2485ade42966e096f8b4d3da2a230e8974"
 ROOT = Path("out/compiler")
@@ -75,24 +77,37 @@ def assess(case, label, host, art):
 def build(stage, sources, compiler, env, key):
     sdk, temp, adb, remote = env
     classes = stage / "classes"
-    classes.mkdir()
-    cmd = ["java", "-jar", temp / "ecj.jar"] if compiler == "ecj" else ["javac"]
     before = {p.name: sha(p) for p in sources}
-    command(*cmd, "--release", "8", "-g:none", "-proc:none", "-classpath", classes,
-            "-d", classes, *sources)
+    if compiler == "dx":
+        require(key in ("original-dx", "mutant-dx"), "dx scope")
+        shutil.copytree(ROOT / key.replace("-dx", "-javac") / "classes", classes)
+    else:
+        require(compiler in ("javac", "ecj"), "front end")
+        classes.mkdir()
+        cmd = ["java", "-jar", temp / "ecj.jar"] if compiler == "ecj" else ["javac"]
+        command(*cmd, "--release", "8", "-g:none", "-proc:none", "-classpath", classes,
+                "-d", classes, *sources)
     bytecode = [classes / "golden" / (p.stem + ".class") for p in sources]
     require(set(classes.rglob("*.class")) == set(bytecode), "class set")
     payload = stage / "payload.jar"
-    command(sdk / "build-tools/35.0.0/d8", "--release", "--min-api", "26",
-            "--lib", sdk / "platforms/android-35/android.jar", "--output", payload, *bytecode)
     dex = stage / "input.dex"
-    dex.write_bytes(tools["read_dex"](payload))
+    if compiler == "dx":
+        command("java", "-cp", temp / "dx.jar", "com.android.dx.command.Main", "--dex",
+                "--min-sdk-version=26", "--positions=none", "--no-locals", f"--output={dex}", classes)
+        with zipfile.ZipFile(payload, "w") as archive:
+            archive.write(dex, "classes.dex")
+        require(tools["read_dex"](payload) == dex.read_bytes(), "dx container")
+    else:
+        command(sdk / "build-tools/35.0.0/d8", "--release", "--min-api", "26",
+                "--lib", sdk / "platforms/android-35/android.jar", "--output", payload, *bytecode)
+        dex.write_bytes(tools["read_dex"](payload))
     dest = f"{remote}/{key}.jar"
     command(*adb, "push", payload, dest)
     command(*adb, "shell", "chmod", "444", dest)
     require(command(*adb, "shell", "sha256sum", dest).split()[0] == sha(payload), "device mismatch")
     require(before == {p.name: sha(p) for p in sources}, "source drift")
-    return dict(compiler=compiler, sources=before, classes={p.name: sha(p) for p in bytecode},
+    return dict(compiler="javac" if compiler == "dx" else compiler,
+                backend="dx" if compiler == "dx" else "d8", sources=before, classes={p.name: sha(p) for p in bytecode},
                 dex=sha(dex), device=sha(payload))
 
 
@@ -152,6 +167,13 @@ def experiment(case, label, env, doc, stage, key, compiler, source_dex=None):
     return row
 
 
+def same_input(first, second):
+    require(first["compiler"] == second["compiler"] == "javac" and
+            first["backend"] == "d8" and second["backend"] == "dx" and
+            first["classes"] == second["classes"] and first["sources"] == second["sources"],
+            "class or source drift")
+
+
 def main(case):
     require(case in prior["WITNESS"] and os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "hosted only")
@@ -167,7 +189,7 @@ def main(case):
     require(profile[:3] == ["35", "x86_64", "1"], "runtime")
     sdk, temp = Path(os.environ["ANDROID_HOME"]), Path(os.environ["RUNNER_TEMP"])
     env = sdk, temp, adb, remote
-    pins = {"ddc": prior["PIN"], "ecj.jar": ECJ, "jadx.zip": JADX}
+    pins = {"ddc": prior["PIN"], "ecj.jar": ECJ, "dx.jar": DX, "jadx.zip": JADX}
     require(all(sha(temp / k) == v for k, v in pins.items()), "package pin")
     ROOT.mkdir(parents=True)
     driver = build(ROOT, [batch["GOLDENS"] / "Probe.java"], "javac", env, "driver")
@@ -177,11 +199,13 @@ def main(case):
                dexdump=sha(kit / "dexdump"), inputs=vectors(case), attempts={}, unique_inputs={})
     for label in ("original", "mutant"):
         seen = doc["unique_inputs"][label] = {}
-        for compiler in ("javac", "ecj"):
+        for compiler in ("javac", "ecj", "dx"):
             key = f"{label}-{compiler}"
             stage = ROOT / key
             row = experiment(case, label, env, doc, stage, key, compiler)
             require(row["status"] == "PRESERVED", "unverified reference")
+            if compiler == "dx":
+                same_input(doc["attempts"][label + "-javac"], row)
             if row["dex"] in seen:
                 continue
             seen[row["dex"]] = compiler
