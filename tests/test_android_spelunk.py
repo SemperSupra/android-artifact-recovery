@@ -1,18 +1,17 @@
 import json
-import os
 import pathlib
-import stat
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+make_cli = runpy.run_path(str(ROOT / "tests/fixture_cli.py"))["make_cli"]
 SCRIPT = ROOT / "tools" / "android_spelunk.py"
 
 
-FAKE_ADB = r"""#!/usr/bin/env python3
-import sys
+FAKE_ADB = r"""import sys
 args = sys.argv[1:]
 if args == ["version"]:
     print("Android Debug Bridge version 1.0.41")
@@ -43,9 +42,7 @@ raise SystemExit(rc)
 class SpelunkerTests(unittest.TestCase):
     def test_bounded_passive_observations(self):
         with tempfile.TemporaryDirectory() as td:
-            fake = pathlib.Path(td) / "adb"
-            fake.write_text(FAKE_ADB, encoding="utf-8")
-            fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+            fake = make_cli(pathlib.Path(td) / "adb", FAKE_ADB)
 
             cp = subprocess.run(
                 [sys.executable, str(SCRIPT), "--adb", str(fake), "--serial", "emulator-5554"],

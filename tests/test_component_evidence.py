@@ -1,7 +1,7 @@
 import hashlib
 import json
 import pathlib
-import stat
+import runpy
 import struct
 import subprocess
 import sys
@@ -10,6 +10,7 @@ import unittest
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+make_cli = runpy.run_path(str(ROOT / "tests/fixture_cli.py"))["make_cli"]
 EXTRACT = ROOT / "tools" / "extract_component_evidence.py"
 RESOLVE = ROOT / "tools" / "resolve_reference_catalog.py"
 
@@ -38,10 +39,8 @@ def make_fake_dex(descriptor: str) -> bytes:
     return bytes(data)
 
 
-def make_fake_readelf(path: pathlib.Path) -> None:
-    path.write_text(
-        "#!/bin/sh\n"
-        "cat <<'EOF'\n"
+def make_fake_readelf(path: pathlib.Path) -> pathlib.Path:
+    output = (
         " 0x000000000000000e (SONAME)             Library soname: [libfixture.so]\n"
         " 0x0000000000000001 (NEEDED)             Shared library: [libc.so]\n"
         "    Build ID: aabbccdd\n"
@@ -50,10 +49,8 @@ def make_fake_readelf(path: pathlib.Path) -> None:
         "\n"
         "Symbol table '.dynsym' contains 2 entries:\n"
         "   1: 0000000000001000    12 FUNC    GLOBAL DEFAULT    1 fixture_symbol\n"
-        "EOF\n",
-        encoding="utf-8",
     )
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return make_cli(path, f"print({output!r}, end='')")
 
 
 class CheapEvidenceTests(unittest.TestCase):
@@ -66,8 +63,7 @@ class CheapEvidenceTests(unittest.TestCase):
                 z.writestr("classes.dex", make_fake_dex("Lcom/example/library/Thing;"))
                 z.writestr("lib/arm64-v8a/libfixture.so", elf)
                 z.writestr("assets/index.js", b"/* SPDX-License-Identifier: MIT */\nvar webpackChunk=[];")
-            readelf = root / "readelf"
-            make_fake_readelf(readelf)
+            readelf = make_fake_readelf(root / "readelf")
             out = root / "observations.json"
             cp = subprocess.run([
                 sys.executable, str(EXTRACT), str(apk),

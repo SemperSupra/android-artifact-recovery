@@ -1,6 +1,6 @@
 import json
 import pathlib
-import stat
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -8,12 +8,31 @@ import unittest
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+make_cli = runpy.run_path(str(ROOT / "tests/fixture_cli.py"))["make_cli"]
 SCRIPT = ROOT / "tools" / "recover_apk_static.py"
 
 
-def make_tool(path: pathlib.Path, body: str) -> None:
-    path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+def make_tools(root, *, native_only):
+    def fixture(name, version, action, flag="--version"):
+        return make_cli(root / name, f"""import sys
+from pathlib import Path
+if sys.argv[1:] == [{flag!r}]:
+    print({version!r})
+    raise SystemExit(0)
+{action}
+""")
+
+    recover = """out = Path(sys.argv[sys.argv.index("-d") + 1]) / "sources/example"
+out.mkdir(parents=True, exist_ok=True)
+(out / "Fixture.java").write_text("class Fixture {}" + chr(10), encoding="utf-8")"""
+    disabled = 'raise SystemExit(99)'
+    descriptor = 'print("Class descriptor : Lexample/Fixture;")'
+    return (
+        fixture("jadx", "1.5.6", disabled if native_only else recover),
+        fixture("dexdump", "dexdump fixture", disabled if native_only else descriptor, "--help"),
+        fixture("llvm-readelf", "LLVM fixture", 'print("ELF header")'),
+        fixture("llvm-objdump", "LLVM fixture", 'print("disassembly")'),
+    )
 
 
 class StaticRecoveryTests(unittest.TestCase):
@@ -26,15 +45,7 @@ class StaticRecoveryTests(unittest.TestCase):
                 z.writestr("lib/arm64-v8a/libsample.so", b"ELFfixture")
                 z.writestr("assets/not-code.txt", b"ignore")
 
-            jadx = root / "jadx"
-            dexdump = root / "dexdump"
-            readelf = root / "llvm-readelf"
-            objdump = root / "llvm-objdump"
-
-            make_tool(jadx, 'if [ "$1" = "--version" ]; then echo "1.5.6"; exit 0; fi\nout=""\nwhile [ "$#" -gt 0 ]; do if [ "$1" = "-d" ]; then shift; out="$1"; fi; shift; done\nmkdir -p "$out/sources/example"\necho "class Fixture {}" > "$out/sources/example/Fixture.java"')
-            make_tool(dexdump, 'if [ "$1" = "--help" ]; then echo "dexdump fixture"; exit 0; fi\necho "Class descriptor : Lexample/Fixture;"')
-            make_tool(readelf, 'if [ "$1" = "--version" ]; then echo "LLVM fixture"; exit 0; fi\necho "ELF header"')
-            make_tool(objdump, 'if [ "$1" = "--version" ]; then echo "LLVM fixture"; exit 0; fi\necho "disassembly"')
+            jadx, dexdump, readelf, objdump = make_tools(root, native_only=False)
 
             out = root / "out"
             cp = subprocess.run(
@@ -72,15 +83,7 @@ class StaticRecoveryTests(unittest.TestCase):
             with zipfile.ZipFile(apk, "w") as z:
                 z.writestr("lib/arm64-v8a/libnative.so", b"ELFfixture")
 
-            jadx = root / "jadx"
-            dexdump = root / "dexdump"
-            readelf = root / "llvm-readelf"
-            objdump = root / "llvm-objdump"
-
-            make_tool(jadx, 'if [ "$1" = "--version" ]; then echo "1.5.6"; exit 0; fi\necho "jadx must not execute for native-only split" >&2\nexit 99')
-            make_tool(dexdump, 'if [ "$1" = "--help" ]; then echo "dexdump fixture"; exit 0; fi\necho "dexdump must not execute for native-only split" >&2\nexit 99')
-            make_tool(readelf, 'if [ "$1" = "--version" ]; then echo "LLVM fixture"; exit 0; fi\necho "ELF header"')
-            make_tool(objdump, 'if [ "$1" = "--version" ]; then echo "LLVM fixture"; exit 0; fi\necho "disassembly"')
+            jadx, dexdump, readelf, objdump = make_tools(root, native_only=True)
 
             out = root / "out"
             cp = subprocess.run(
@@ -123,15 +126,7 @@ class StaticRecoveryTests(unittest.TestCase):
                 z.writestr("lib/arm64-v8a/liba.so", b"ELFa")
                 z.writestr("lib/arm64-v8a/libb.so", b"ELFb")
 
-            jadx = root / "jadx"
-            dexdump = root / "dexdump"
-            readelf = root / "llvm-readelf"
-            objdump = root / "llvm-objdump"
-
-            make_tool(jadx, 'if [ "$1" = "--version" ]; then echo "1.5.6"; exit 0; fi\nexit 99')
-            make_tool(dexdump, 'if [ "$1" = "--help" ]; then echo "dexdump fixture"; exit 0; fi\nexit 99')
-            make_tool(readelf, 'if [ "$1" = "--version" ]; then echo "LLVM fixture"; exit 0; fi\necho "ELF header"')
-            make_tool(objdump, 'if [ "$1" = "--version" ]; then echo "LLVM fixture"; exit 0; fi\necho "disassembly"')
+            jadx, dexdump, readelf, objdump = make_tools(root, native_only=True)
 
             out = root / "out"
             cp = subprocess.run(

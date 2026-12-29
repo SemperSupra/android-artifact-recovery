@@ -58,7 +58,7 @@ class RepairTests(unittest.TestCase):
             src = root / "in.java"
             out = root / "out.java"
             manifest = root / "manifest.json"
-            src.write_text(SOURCE)
+            src.write_bytes(SOURCE.encode("utf-8"))  # Exact LF bytes as emitted by the golden.
             cp = subprocess.run([
                 sys.executable, str(SCRIPT),
                 "--input", str(src),
