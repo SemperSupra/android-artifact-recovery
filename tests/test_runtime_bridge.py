@@ -12,6 +12,17 @@ finally:
 
 
 class Transfer(unittest.TestCase):
+    def test_java_integer_controls(self):
+        compute = trial["expected_code"]
+        rows = trial["values"]("jni-native")["normal"][1]
+        for i, row in enumerate(rows):
+            fields = list(map(int, row.split()[1:]))
+            self.assertEqual(compute(fields, "ddc") == compute(fields, "ordered"), i == 0)
+            self.assertEqual(compute(fields, "original"), compute(fields, "ordered"))
+            self.assertNotEqual(compute(fields, "changed"), compute(fields, "ordered"))
+        self.assertEqual(compute([0, 0, 0, 0, 0, 2147483647], "changed"), -2147483648)
+        self.assertRaises(ValueError, list, trial["object_variants"]({"PayloadStats.java": "bad anchor"}))
+
     def test_device_selection(self):
         header = "List of devices attached\n"
         line = "emulator-5554\tdevice\n"
