@@ -1,0 +1,56 @@
+name: Public APK source comparison
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/apk-transfer.yml
+      - tools/apk_transfer.py
+      - tests/test_apk_transfer.py
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: APK source / ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [kotlin-dex, jni-native]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: Prepare native toolchain
+        if: matrix.case == 'jni-native'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" "cmake;3.22.1"'
+      - name: Build public golden
+        working-directory: goldens/${{ matrix.case }}
+        run: gradle --no-daemon assembleRelease
+      - name: Check reader identities and compare unedited output
+        run: |
+          set -euo pipefail
+          python3 -I -B tests/test_apk_transfer.py
+          curl -fsSL --retry 3 https://github.com/skylot/jadx/releases/download/v1.5.6/jadx-1.5.6.zip -o "$RUNNER_TEMP/jadx.zip"
+          echo "545ea2be9c242511bc145755cf4bda2485ade42966e096f8b4d3da2a230e8974  $RUNNER_TEMP/jadx.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
+          curl -fsSL --retry 3 https://github.com/ejfkdev/ddc/releases/download/v0.1.35/ddc-v0.1.35-x86_64-unknown-linux-gnu -o "$RUNNER_TEMP/ddc"
+          echo "81b912dcf355b3fb7c44fee8bf0510710a5dc0ce982f7abf28917bdfdf6a0f37  $RUNNER_TEMP/ddc" | sha256sum -c -
+          chmod 500 "$RUNNER_TEMP/ddc"
+          python3 -I -B tools/apk_transfer.py ${{ matrix.case }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: apk-transfer-${{ matrix.case }}
+          path: out/apk-transfer/transfer.json
+          retention-days: 7
+          if-no-files-found: error
