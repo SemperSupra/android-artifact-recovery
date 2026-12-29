@@ -1,0 +1,42 @@
+from pathlib import Path
+import runpy
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+try:
+    trial = runpy.run_path(str(Path(__file__).resolve().parents[1] / "tools/runtime_bridge.py"))
+    from app_assist import once
+finally:
+    sys.path.pop(0)
+
+
+class Transfer(unittest.TestCase):
+    def test_device_selection(self):
+        header = "List of devices attached\n"
+        line = "emulator-5554\tdevice\n"
+        self.assertEqual(trial["emulator"](header + line + "\n"), "emulator-5554")
+        for invalid in ("", line, header, header + line * 2, header + "phone\tdevice\n",
+                        header + line.replace("device", "offline"), "bad\n" + line):
+            self.assertRaises(ValueError, trial["emulator"], invalid)
+
+    def test_controls(self):
+        for case in ("jni-native", "kotlin-dex"):
+            inputs = trial["values"](case)
+            normal = inputs["normal"][1]
+            prefix = "AAR " if case == "jni-native" else "K "
+            for label, decision in (("normal", "MATCH"), ("crossed", "DIFFERENT"), ("missing", "UNKNOWN")):
+                emitted = "\n".join(prefix + s for s in inputs[label][1])
+                self.assertEqual(trial["score"](case, emitted, normal), decision)
+
+    def test_changes(self):
+        for text in ("", "word word"):
+            self.assertRaises(ValueError, once, text, "word", "next")
+        self.assertEqual(once("one word", "word", "next"), "one next")
+        actual = trial["canonical"]("Z=one\nz=  two\twords\n # ok\n = invalid")
+        self.assertEqual(actual.split()[0], trial["encode"](b"z=one\nz=two words\n"))
+        self.assertTrue(actual.endswith(" 2 1"))
+
+
+if __name__ == "__main__":
+    unittest.main()

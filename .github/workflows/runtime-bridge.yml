@@ -1,0 +1,95 @@
+name: Assisted Android release comparison
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/runtime-bridge.yml
+      - tests/fixtures/ReleaseProbe.java
+      - tools/runtime_bridge.py
+      - tools/app_assist.py
+      - tests/test_runtime_bridge.py
+      - tests/fixtures/PropertyProbe.java
+      - tests/fixtures/application-pins.json
+      - tools/api_map.py
+      - tests/test_api_map.py
+      - tools/apk_transfer.py
+      - tests/test_apk_transfer.py
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Runtime / ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [kotlin-dex, jni-native]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Enable KVM on disposable runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          for attempt in {1..15}; do
+            if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+              echo "KVM available after check $attempt"
+              exit 0
+            fi
+            sleep 1
+          done
+          ls -l /dev/kvm || true
+          echo "::error::NOT_EXECUTED_RESOURCE_GATE - no usable KVM on this runner"
+          exit 1
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: Prepare native toolchain
+        if: matrix.case == 'jni-native'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" "cmake;3.22.1"'
+      - name: Build public golden
+        working-directory: goldens/${{ matrix.case }}
+        run: gradle --no-daemon assembleRelease
+      - name: Check reader identities and compare unedited output
+        run: |
+          set -euo pipefail
+          python3 -I -B tests/test_apk_transfer.py
+          curl -fsSL --retry 3 https://github.com/skylot/jadx/releases/download/v1.5.6/jadx-1.5.6.zip -o "$RUNNER_TEMP/jadx.zip"
+          echo "545ea2be9c242511bc145755cf4bda2485ade42966e096f8b4d3da2a230e8974  $RUNNER_TEMP/jadx.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
+          curl -fsSL --retry 3 https://github.com/ejfkdev/ddc/releases/download/v0.1.35/ddc-v0.1.35-x86_64-unknown-linux-gnu -o "$RUNNER_TEMP/ddc"
+          echo "81b912dcf355b3fb7c44fee8bf0510710a5dc0ce982f7abf28917bdfdf6a0f37  $RUNNER_TEMP/ddc" | sha256sum -c -
+          chmod 500 "$RUNNER_TEMP/ddc"
+          python3 -I -B tests/test_api_map.py
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-metadata-jvm/2.0.21/kotlin-metadata-jvm-2.0.21.jar -o "$RUNNER_TEMP/metadata.jar"
+          echo "3bdbca74dcd5ce04bedbf7c038866a6a6ba2cb051b6912de50c2560fcead9cff  $RUNNER_TEMP/metadata.jar" | sha256sum -c -
+          python3 -I -B tests/test_runtime_bridge.py
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Observe ART and JNI calls on clean emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 2
+          ram-size: 3072M
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -no-metrics
+          disable-animations: false
+          script: python3 -B tools/runtime_bridge.py ${{ matrix.case }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: runtime-${{ matrix.case }}
+          path: out/bridge/runtime.json
+          retention-days: 7
+          if-no-files-found: error
