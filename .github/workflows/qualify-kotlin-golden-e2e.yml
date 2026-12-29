@@ -36,6 +36,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
@@ -85,6 +87,7 @@ jobs:
           curl -fL --retry 3 \
             https://github.com/skylot/jadx/releases/download/v1.5.6/jadx-1.5.6.zip \
             -o "$RUNNER_TEMP/jadx.zip"
+          echo "545ea2be9c242511bc145755cf4bda2485ade42966e096f8b4d3da2a230e8974  $RUNNER_TEMP/jadx.zip" | sha256sum -c -
           sha256sum "$RUNNER_TEMP/jadx.zip" | tee out/evidence/jadx.zip.sha256
           unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
           dexdump="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -type f -name dexdump | sort -V | tail -n1)"
