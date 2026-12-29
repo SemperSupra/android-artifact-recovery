@@ -6,6 +6,8 @@ on:
       - .github/workflows/frame-stress.yml
       - goldens/frame-stress/**
       - tools/frame_stress.py
+      - tools/transfer_ir.py
+      - tests/test_frame_ir.py
       - tools/frame_bounds.py
       - tools/index_flow.py
       - tests/test_frame_index.py
@@ -88,5 +90,6 @@ jobs:
             stress.json
             independent.json
             selection.json
+            selection-O*.o
           retention-days: 7
           if-no-files-found: error

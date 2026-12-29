@@ -18,3 +18,20 @@ For static corroboration retain only the public selection caller objects
 beside the JSON reports for seven days. Match the bytes to the reported
 compiler object identities before comparing tools. Do not infer native
 semantics from file structure. No unseen or Android guest claim.
+
+## Reading the result
+
+Run the frame stress workflow and inspect the compare job for each ABI.
+Each JSON report groups observations by optimization and caller. Read
+`ir.label` as the extension of the helper's low half at return. A consumer
+must preserve UNKNOWN even when the numeric examples match. Use `ir.stage`
+and `ir.reason` to locate the first rejection. For example, an unmatched
+load means the reader could not establish the same stack address. A
+possible overwrite is conservative even if two actual writes never alias.
+The summary separates positive coverage from control abstentions. Retain
+the ABI, caller object digest, listing and relocation with any review.
+
+For contributors, run `python3 -B -m unittest discover -s tests -p 'test_frame_*.py'`.
+The small lift assumes compiler-generated, normalized input and a known
+helper ABI. It has no branch joins or general alias solver. The five
+earlier results remain available for comparison.
