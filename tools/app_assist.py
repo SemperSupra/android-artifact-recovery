@@ -4,7 +4,8 @@ import runpy
 
 repair = runpy.run_path(str(Path(__file__).with_name("repair_jadx_kotlin_java.py")))["repair"]
 GETTERS = {"original": "getFnv1a64-s-VKNKU", "ddc": "getFnv1a64_s_VKNKU",
-           "jadx": "m1497getFnv1a64sVKNKU"}
+           "jadx": "m1497getFnv1a64sVKNKU", "ordered": "getFnv1a64_s_VKNKU",
+           "changed": "getFnv1a64_s_VKNKU"}
 
 
 def once(text, old, new):
@@ -33,6 +34,17 @@ def native(files, provider):
             text = once(text, start + "get" + name + "()", start + f"component{i}()")
             changes.append(f"component{i}")
     return {bridge: candidate, data: text}, changes
+
+
+def object_variants(files):
+    """Change one method on the fixed assisted DDC release only."""
+    data = "PayloadStats.java"
+    fields = ("length", "zeroCount", "asciiCount", "longestRun", "distinctBytes")
+    old = "        int " + "\n        ".join(f"hashCode = Integer.hashCode(this.{x});" for x in fields)
+    old += "\n        return ((((hashCode_impl * 31 + hashCode) * 31 + hashCode) * 31 + hashCode) * 31 + hashCode) * 31 + hashCode;"
+    steps = "".join(f"        hashCode_impl = 31 * hashCode_impl + Integer.hashCode(this.{x});\n" for x in fields)
+    for name, result in (("ordered", "hashCode_impl"), ("changed", "hashCode_impl + 1")):
+        yield name, {**files, data: once(files[data], old, steps + f"        return {result};")}
 
 
 def managed(files, provider):

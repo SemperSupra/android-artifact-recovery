@@ -21,6 +21,11 @@ Capture the diagnostic keys and referenced source lines for the same
 failed javac input. Keep only the declared application files and the
 small signature observations in JSON. Do not copy library implementations.
 Separate missing references and repeated declarations. Never infer
-runnable behavior from these observations. No source patches, class
-initialization, native execution or external APK. Same public Ubuntu
-jobs, maximum 15 minutes each, seven days of JSON.
+runnable behavior from these observations. No source patches, native
+execution or external APK. Same public Ubuntu jobs, maximum 15 minutes
+each, seven days of JSON.
+
+Review clarification after the first run. Only the property probe
+enumerates the mapped classes without initializing them. Rebuilding
+the preceding baseline executes the source-owned Kotlin reference
+on the JVM. Keep that result separate from the failed raw candidates.

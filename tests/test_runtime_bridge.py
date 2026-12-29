@@ -1,3 +1,5 @@
+import hashlib
+import json
 from pathlib import Path
 import runpy
 import sys
@@ -12,6 +14,31 @@ finally:
 
 
 class Transfer(unittest.TestCase):
+    def test_receipt_identity(self):
+        def encode(obj):
+            return (json.dumps(obj, sort_keys=True) + "\n").encode()
+
+        base = dict(run="42", case="jni-native", revision="123")
+        doc = dict(**base, baseline=base, parent=hashlib.sha256(encode(base)).hexdigest())
+        verify = trial["checked_parent"]
+        self.assertEqual(verify(encode(doc), "jni-native"), doc)
+        self.assertRaises(ValueError, verify, encode(doc), "kotlin-dex")
+        self.assertRaises(ValueError, verify, encode(doc).strip(), "jni-native")
+        self.assertRaises(ValueError, verify, encode(dict(doc, run="43")), "jni-native")
+        base["reader_ms"] = 1
+        self.assertRaises(ValueError, verify, encode(doc), "jni-native")
+
+    def test_java_integer_controls(self):
+        compute = trial["expected_code"]
+        rows = trial["values"]("jni-native")["normal"][1]
+        for i, row in enumerate(rows):
+            fields = list(map(int, row.split()[1:]))
+            self.assertEqual(compute(fields, "ddc") == compute(fields, "ordered"), i == 0)
+            self.assertEqual(compute(fields, "original"), compute(fields, "ordered"))
+            self.assertNotEqual(compute(fields, "changed"), compute(fields, "ordered"))
+        self.assertEqual(compute([0, 0, 0, 0, 0, 2147483647], "changed"), -2147483648)
+        self.assertRaises(ValueError, list, trial["object_variants"]({"PayloadStats.java": "bad anchor"}))
+
     def test_device_selection(self):
         header = "List of devices attached\n"
         line = "emulator-5554\tdevice\n"

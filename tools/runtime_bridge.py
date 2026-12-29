@@ -10,7 +10,7 @@ import zipfile
 
 import api_map
 from apk_transfer import sha, diagnostics, require, run
-from app_assist import managed, native, GETTERS
+from app_assist import managed, native, GETTERS, object_variants
 from qualify_native_observations import VECTORS, reference
 from qualify_art_payload import compare, inventory, LIB
 
@@ -130,12 +130,43 @@ def prepare(doc, parent, sdk, libs):
                 doc["with_lambdas"] = compile_set(ROOT / "expanded", {**raw, **extra}, libs)
         transform = native if case == NATIVE else managed
         sources, changes = transform(raw, name)
-        dest = ROOT / name
-        item = doc["candidates"][name] = compile_set(dest, {**sources, **extra}, libs)
-        item.update(changes=changes, behavior="UNKNOWN")
-        if item["javac"]["exit"] == 0:
+        arms = {name: {**sources, **extra}}
+        if case == NATIVE and name == "ddc":
+            require(original["sources"]["PayloadStats.java"] ==
+                    "f2935df989c77e18b0ab4e45333a572550f330d9f24e371269208f7c5ce0e153", "data class")
+            arms.update(object_variants(sources))
+        for arm, files in arms.items():
+            dest = ROOT / arm
+            item = doc["candidates"][arm] = compile_set(dest, files, libs)
+            item.update(changes=changes + ([] if arm == name else ["hashCode-" + arm]), behavior="UNKNOWN")
+            require(item["javac"]["exit"] == 0, "assisted compilation changed")
             item["dex"] = dex_build(sdk, dest / "classes", dest / "candidate.jar", libs)
-        print(name, item["javac"], flush=True)
+            print(arm, item["javac"], flush=True)
+
+
+def expected_code(values, name):
+    value, *fields = values
+    code = (value >> 32) ^ value
+    for field in fields:
+        code = 31 * code + (fields[-1] if name == "ddc" else field)
+    return ((code + int(name == "changed") + 2**31) % 2**32) - 2**31
+
+
+def check_objects(name, item, original):
+    for label in ("normal", "crossed", "missing"):
+        rows = item[label]["rows"]
+        objects = item[label]["objects"]
+        reference_rows = original[label]["objects"]
+        require(len(rows) == len(objects) == len(reference_rows), "object length")
+        for i, (row, obj, ref) in enumerate(zip(rows, objects, reference_rows)):
+            index, observed, rest = obj.split(" ", 2)
+            fields = list(map(int, row.split()[1:]))
+            require(index == str(i) and len(fields) == 6 and rest == ref.split(" ", 2)[2] and
+                    rest.endswith(" true true false"), "string or equality drift")
+            require(int(observed) == expected_code(fields, name), "unexpected hashCode")
+    indices = {"changed": list(range(6)), "ddc": list(range(1, 6))}.get(name, [])
+    require(item["different_objects"] == indices, "object discrimination")
+
 
 
 def emulator(output):
@@ -179,10 +210,11 @@ def observe(doc, apk, libs):
         path = ROOT / (key + ".txt")
         path.write_text(data)
         files[key] = send(path, path.name)
-    for name in ("original", "ddc", "jadx"):
+    arms = ("original", "ddc", "jadx", "ordered", "changed") if case == NATIVE else ("original", "ddc", "jadx")
+    require(set(doc["candidates"]) == set(arms[1:]), "candidate set")
+    for name in arms:
         part = doc["original"] if name == "original" else doc["candidates"][name]
-        if "dex" not in part:
-            continue
+        require("dex" in part, "missing arm")
         original = name == "original"
         path = apk if original else ROOT / name / "candidate.jar"
         payload = send(path, "original.apk" if original else name + ".jar")
@@ -224,19 +256,32 @@ def observe(doc, apk, libs):
             expected = doc["original"]["normal"]["objects"]
             observed = part["normal"]["objects"]
             part["different_objects"] = [i for i, (x, y) in enumerate(zip(expected, observed)) if x != y]
+            check_objects(name, part, doc["original"])
         part["behavior"] = "FIELDS_MATCH" if case == NATIVE else "MATCH"
+
+
+def checked_parent(raw, expected):
+    parent = json.loads(raw)
+    require((json.dumps(parent, sort_keys=True) + "\n").encode() == raw, "report encoding")
+    require(parent["case"] == expected and parent["baseline"]["case"] == expected and
+            all(parent[k] == parent["baseline"][k] for k in ("revision", "run")), "report identity")
+    baseline = (json.dumps(parent["baseline"], sort_keys=True) + "\n").encode()
+    require(hashlib.sha256(baseline).hexdigest() == parent["parent"], "baseline identity")
+    return parent
 
 
 def main(case):
     api_map.main(case)
-    parent = json.loads(Path("out/apk-transfer/api.json").read_bytes())
+    report = Path("out/apk-transfer/api.json").read_bytes()
+    parent = checked_parent(report, case)
     base = parent["baseline"]
     build = Path("goldens") / case / "app/build"
     apk, = (build / "outputs/apk/release").glob("*.apk")
     require(sha(apk) == base["apk"], "original changed")
     ROOT.mkdir(parents=True)
     doc = dict(run=base["run"], revision=base["revision"], case=case, candidates={}, sent={},
-               api=sha(Path("out/apk-transfer/api.json")), original=dict(apk=sha(apk), dex=base["dex"]),
+               api=hashlib.sha256(report).hexdigest(), api_record=parent,
+               original=dict(apk=sha(apk), dex=base["dex"]),
                raw={k: v["sources"] for k, v in base["readers"].items()}, pins=base["pins"], libs=base["libs"])
     try:
         cache = Path.home() / ".gradle/caches/modules-2/files-2.1"
