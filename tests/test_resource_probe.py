@@ -37,6 +37,19 @@ class Table(unittest.TestCase):
         for data in (b"", table(1)[:-1], bytes(8), table(0) + b"x"):
             self.assertRaises(ValueError, layout, data)
 
+    def test_minimum(self):
+        def sample(prefix, count):
+            return {k: {"table": prefix + k, "sparse_count": count,
+                        "type_flags": [1] * count + [0] * (13 - count)} for k in ("original", "exchange")}
+        old = {"default": sample("A", 0), "sparse": sample("A", 0)}
+        new = {"default": sample("A", 0), "sparse": sample("B", 12)}
+        trial["boundary"]("31", old)
+        trial["boundary"]("32", new)
+        self.assertRaises(ValueError, trial["boundary"], "32", old)
+        self.assertRaises(ValueError, trial["boundary"], "31", new)
+        new["sparse"]["original"]["type_flags"][0] = 0
+        self.assertRaises(ValueError, trial["boundary"], "32", new)
+
     def test_literal_text(self):
         self.assertEqual(trial["delta"]({"a": "\u00e9"}, {"a": "e\u0301"}), ["a"])
         self.assertIn("values-b+sr+Latn/phrase", trial["rows"](False))

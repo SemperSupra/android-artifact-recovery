@@ -11,13 +11,13 @@ permissions:
 
 jobs:
   compare:
-    name: Resource layout / ${{ matrix.layout }}
+    name: Resource pair / ${{ matrix.minimum }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        layout: [default, sparse]
+        minimum: ['31', '32']
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -37,11 +37,11 @@ jobs:
           echo "66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa  $RUNNER_TEMP/apktool.jar" | sha256sum -c -
           curl -fsSL --retry 3 https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar -o "$RUNNER_TEMP/apkeditor.jar"
           echo "a9cd40df818845456be6d696de6110c89edf4b0a0580cb83438ed6b25a366e67  $RUNNER_TEMP/apkeditor.jar" | sha256sum -c -
-          python3 -I -B tools/resource_probe.py ${{ matrix.layout }}
+          python3 -I -B tools/resource_probe.py ${{ matrix.minimum }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: resource-probe-${{ matrix.layout }}
+          name: resource-pair-${{ matrix.minimum }}
           path: out/resources/resources.json
           retention-days: 7
           if-no-files-found: error

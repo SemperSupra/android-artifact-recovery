@@ -108,7 +108,7 @@ def layout(data):
     return {"type_flags": flags, "sparse_count": sum(v & 1 for v in flags)}
 
 
-def package(tool, stage, variant, altered):
+def package(tool, stage, variant, minimum, altered):
     values = rows(altered)
     write_resources(stage / "res", values)
     require(read_resources(stage) == values, "source XML")
@@ -121,7 +121,7 @@ def package(tool, stage, variant, altered):
     sdk = Path(os.environ["ANDROID_HOME"]) / "platforms/android-35/android.jar"
     command(tool, "compile", "--dir", stage / "res", "-o", flat)
     mode = ["--enable-sparse-encoding"] if variant == "sparse" else []
-    command(tool, "link", "-o", apk, "--manifest", manifest, "--min-sdk-version", "26",
+    command(tool, "link", "-o", apk, "--manifest", manifest, "--min-sdk-version", minimum,
             "-I", sdk, *mode, flat)
     with zipfile.ZipFile(apk) as z:
         require(sorted(z.namelist()) == ["AndroidManifest.xml", "resources.arsc"], "APK inventory")
@@ -149,34 +149,51 @@ def inspect(name, stage, apk, identity, altered):
                 elapsed_ms=round((time.monotonic() - start) * 1000))
 
 
-def main(variant):
-    require(variant in ("default", "sparse") and os.environ.get("GITHUB_ACTIONS") == "true"
+def boundary(minimum, pairs):
+    require(minimum in ("31", "32") and set(pairs) == {"default", "sparse"}, "pair")
+    for mode, packages in pairs.items():
+        require(set(packages) == {"original", "exchange"} and
+                len({v["table"] for v in packages.values()}) == 2, "exchange identity")
+        count = 12 if mode == "sparse" and minimum == "32" else 0
+        for item in packages.values():
+            flags = item["type_flags"]
+            require(len(flags) == 13 and sum(f & 1 for f in flags) == item["sparse_count"] == count,
+                    "sparse boundary")
+    for label in pairs["default"]:
+        identical = pairs["default"][label]["table"] == pairs["sparse"][label]["table"]
+        require(identical == (minimum == "31"), "table comparison")
+
+
+def main(minimum):
+    require(minimum in ("31", "32") and os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "hosted only")
     tool = Path(os.environ["ANDROID_HOME"]) / "build-tools/35.0.0/aapt2"
-    doc = dict(variant=variant, revision=os.environ["GITHUB_SHA"], run=os.environ["GITHUB_RUN_ID"],
+    doc = dict(minimum=minimum, revision=os.environ["GITHUB_SHA"], run=os.environ["GITHUB_RUN_ID"],
                version=command(tool, "version"), aapt2=digest(tool.read_bytes()), pins=PINS, packages={})
     require(Counter(rows(False).values()) == Counter(rows(True).values()) and
             delta(rows(False), rows(True)) == EXCHANGE, "exchange")
     passed = True
-    for label in ("original", "exchange"):
-        stage = ROOT / label
-        stage.mkdir(parents=True)
-        altered = label == "exchange"
-        apk, item = package(tool, stage, variant, altered)
-        doc["packages"][label] = item
-        item["readers"] = {}
-        for name in PINS:
-            try:
-                row = inspect(name, stage, apk, item["apk"], altered)
-            except (OSError, ValueError, KeyError, ET.ParseError, subprocess.SubprocessError) as exc:
-                row = dict(status="UNKNOWN", error=type(exc).__name__ + " " + str(exc)[:240])
-            item["readers"][name] = row
-            print(label, name, item["sparse_count"], row["status"],
-                  row.get("error", row.get("differences")), flush=True)
-            passed &= row["status"] == "MATCH" and row["against_original"] == (EXCHANGE if altered else [])
-            (ROOT / "resources.json").write_text(json.dumps(doc, ensure_ascii=False, sort_keys=True) + "\n")
-        passed &= (item["sparse_count"] > 0) == (variant == "sparse")
-    require(len({x["table"] for x in doc["packages"].values()}) == 2 and passed, "review evidence")
+    for variant in ("default", "sparse"):
+        doc["packages"][variant] = {}
+        for label in ("original", "exchange"):
+            stage = ROOT / variant / label
+            stage.mkdir(parents=True)
+            altered = label == "exchange"
+            apk, item = package(tool, stage, variant, minimum, altered)
+            doc["packages"][variant][label] = item
+            item["readers"] = {}
+            for name in PINS:
+                try:
+                    row = inspect(name, stage, apk, item["apk"], altered)
+                except (OSError, ValueError, KeyError, ET.ParseError, subprocess.SubprocessError) as exc:
+                    row = dict(status="UNKNOWN", error=type(exc).__name__ + " " + str(exc)[:240])
+                item["readers"][name] = row
+                print(variant, label, name, item["sparse_count"], row["status"],
+                      row.get("error", row.get("differences")), flush=True)
+                passed &= row["status"] == "MATCH" and row["against_original"] == (EXCHANGE if altered else [])
+                (ROOT / "resources.json").write_text(json.dumps(doc, ensure_ascii=False, sort_keys=True) + "\n")
+    boundary(minimum, doc["packages"])
+    require(passed, "review reader evidence")
 
 
 if __name__ == "__main__":
