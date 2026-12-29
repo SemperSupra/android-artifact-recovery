@@ -138,11 +138,18 @@ def prepare(doc, parent, sdk, libs):
         print(name, item["javac"], flush=True)
 
 
+def emulator(output):
+    lines = output.strip().splitlines()
+    require(len(lines) == 2 and lines[0] == "List of devices attached" and
+            re.fullmatch(r"emulator-\d+\s+device", lines[1]), "emulator")
+    return lines[1].split()[0]
+
+
 def observe(doc, apk, libs):
     case = doc["case"]
-    devices = api_map.command("adb", "devices").splitlines()[1:]
-    require(len(devices) == 1 and re.fullmatch(r"emulator-\d+\s+device", devices[0]), "emulator")
-    adb = ["adb", "-s", devices[0].split()[0]]
+    require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
+            "requires a disposable GitHub-hosted runner")
+    adb = ["adb", "-s", emulator(api_map.command("adb", "devices"))]
     props = ["ro.build.version.sdk", "ro.product.cpu.abi", "ro.kernel.qemu", "ro.build.fingerprint"]
     doc["profile"] = [api_map.command(*adb, "shell", "getprop", p).strip() for p in props]
     require(doc["profile"][:3] == ["35", "x86_64", "1"], "guest profile")

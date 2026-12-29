@@ -12,6 +12,14 @@ finally:
 
 
 class Transfer(unittest.TestCase):
+    def test_device_selection(self):
+        header = "List of devices attached\n"
+        line = "emulator-5554\tdevice\n"
+        self.assertEqual(trial["emulator"](header + line + "\n"), "emulator-5554")
+        for invalid in ("", line, header, header + line * 2, header + "phone\tdevice\n",
+                        header + line.replace("device", "offline"), "bad\n" + line):
+            self.assertRaises(ValueError, trial["emulator"], invalid)
+
     def test_controls(self):
         for case in ("jni-native", "kotlin-dex"):
             inputs = trial["values"](case)
