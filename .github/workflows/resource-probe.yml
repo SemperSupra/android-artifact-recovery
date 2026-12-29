@@ -1,0 +1,47 @@
+name: Locale and sparse resource comparison
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/resource-probe.yml
+      - tools/resource_probe.py
+      - tests/test_resource_probe.py
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Resource layout / ${{ matrix.layout }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [default, sparse]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check fixtures and prepare SDK
+        run: |
+          python3 -I -B tests/test_resource_probe.py
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify the two readers and run the paired comparison
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar -o "$RUNNER_TEMP/apktool.jar"
+          echo "66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa  $RUNNER_TEMP/apktool.jar" | sha256sum -c -
+          curl -fsSL --retry 3 https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar -o "$RUNNER_TEMP/apkeditor.jar"
+          echo "a9cd40df818845456be6d696de6110c89edf4b0a0580cb83438ed6b25a366e67  $RUNNER_TEMP/apkeditor.jar" | sha256sum -c -
+          python3 -I -B tools/resource_probe.py ${{ matrix.layout }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: resource-probe-${{ matrix.layout }}
+          path: out/resources/resources.json
+          retention-days: 7
+          if-no-files-found: error
