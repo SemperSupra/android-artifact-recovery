@@ -1,0 +1,34 @@
+{
+  "jni-native": {
+    "apk": "34f767c9a9c38552671998ec3f6a0bac91a2caa60617764f17afca7a44db879b",
+    "libs": {
+      "annotations-13.0.jar": "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478",
+      "kotlin-stdlib-2.0.21.jar": "f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09"
+    },
+    "sources": {
+      "ddc": {
+        "NativePayloadStats.java": "33fe6f0abd223d2f3d57e6e382b046771d7ab1b12661dbf41c577904788589eb",
+        "PayloadStats.java": "f2935df989c77e18b0ab4e45333a572550f330d9f24e371269208f7c5ce0e153"
+      },
+      "jadx": {
+        "NativePayloadStats.java": "a92719a377aa5eb3ef1796273f8bcc1c47b3d2ed94baa139ae86d7a9ffd3642a",
+        "PayloadStats.java": "7f14e82380a7acf6f1e2c5c343e81836375791e3765c047414af887fbf45cd62"
+      }
+    }
+  },
+  "kotlin-dex": {
+    "apk": "00c286b2710e43e961dcd939355c0e04e8562d5c7551c9b254f3d10afdf77ce0",
+    "libs": {
+      "annotations-13.0.jar": "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478",
+      "kotlin-stdlib-2.0.21.jar": "f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09"
+    },
+    "sources": {
+      "ddc": {
+        "GoldenRecordFingerprint.java": "6b60112ade47adbdb2adea3c48a3279ffbf85dea134586041f307c12cc1b2222"
+      },
+      "jadx": {
+        "GoldenRecordFingerprint.java": "f20d17dba3f83d179e73d29bf5a5a2d095d17f9775c784b03448456af4eb0132"
+      }
+    }
+  }
+}
